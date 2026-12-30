@@ -25,7 +25,10 @@ export const RUN_SECONDS = 60;
  * comes at finalAt so the run ends on a cash-in. Piling up pays: every wall beyond pileFrom adds
  * pileBonus x the multiplier on top.
  */
-export const CASH = { r: 34, every: 10, life: 5, firstAt: 6, finalAt: 54, minWalls: 5, pileFrom: 3, pileBonus: 5 };
+export const CASH = {
+  r: 34, every: 10, life: 5, firstAt: 6, finalAt: 54, minWalls: 5, finalMinWalls: 2, noSpawnLast: 1.5,
+  pileFrom: 3, pileBonus: 5,
+};
 
 export const VIEW = { width: 1280, height: 800 };
 
@@ -38,7 +41,7 @@ export const STEP = 1 / 60;
 export const COLORS = {
   ink: '#0B0912', // background
   inkLift: '#17121F', // arena floor / panels
-  score: '#FF5A1F', // ORANGE: the HUD score; walls take phaseHeat
+  score: '#FF5A1F', // ORANGE: the OVERFLOW name and final score; walls take phaseHeat, the HUD score is ice white
   points: '#EAF6FF', // ICE WHITE: "+N" popups, the points an orb just paid (never a wall colour)
   scoreCore: '#FFD2B0', // the hot inner core of an orange tube
   player: '#B8FF3D', // LIME: you, and your shields

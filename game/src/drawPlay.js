@@ -30,17 +30,19 @@ export function drawHud(ctx, state, now) {
   if (!state) return;
   const phase = phaseIndex(state.phase);
 
-  // Left: score. No label: the big orange number in the corner is the score (orange = points).
-  const scoreW = drawNeonText(ctx, String(state.score | 0), 36, 10, 66, COLORS.score, {
-    weight: 0.17,
+  // Left: score in ice white (points colour, never a wall heat) under a small SCORE label.
+  drawNeonText(ctx, 'SCORE', 38, 7, HUD_LABEL, HUD_LABEL_COLOR, HUD_LABEL_OPTS);
+  const scoreW = drawNeonText(ctx, String(state.score | 0), 36, 36, 48, COLORS.points, {
+    weight: 0.18,
     tracking: 0.14,
+    glow: 0.7,
   });
   // Combo sits right after the score (the clock and phase word fill the middle, shields the right).
   if (state.combo > 1) {
     const label = `COMBO ${state.combo}`;
-    const size = 32;
-    const cx = Math.min(36 + scoreW + 26, 420 - measureNeonText(label, size, { tracking: 0.16 }));
-    drawNeonText(ctx, label, cx, 26, size, COLORS.loot, { weight: 0.15, tracking: 0.16, glow: 0.8 });
+    const size = 30;
+    const cx = Math.min(36 + scoreW + 24, 420 - measureNeonText(label, size, { tracking: 0.16 }));
+    drawNeonText(ctx, label, cx, 42, size, COLORS.loot, { weight: 0.16, tracking: 0.16, glow: 0.8 });
   }
 
   // Centre: time left.
@@ -57,34 +59,39 @@ export function drawHud(ctx, state, now) {
 
   // The difficulty, said in one big word beside the clock, in that phase's heat colour.
   const ph = PHASES[phase] || PHASES[0];
-  drawNeonText(ctx, `${ph.name} x${ph.mult}`, 612, 12, 38, heatColor(phase), {
+  drawNeonText(ctx, `${ph.name} x${ph.mult}`, 606, 8, 46, heatColor(phase), {
     align: 'left',
-    weight: 0.16,
-    tracking: 0.16,
+    weight: 0.18,
+    tracking: 0.12,
     glow: 1,
   });
 
   drawPhaseBar(ctx, state, phase);
 
-  // Right: shields as lime shield crests (lost ones unlit). No label: lime = yours, and the crest
-  // shape says "shield" without looking like the star spark you steer.
-  const right = 1240;
-  const pipR = 28;
-  const pipGap = 56;
+  // Right: SHIELDS label over lime shield crests; a lost one is a cracked, dim hurt-red outline.
+  const right = 1242;
+  drawNeonText(ctx, 'SHIELDS', right, 7, HUD_LABEL, HUD_LABEL_COLOR, { ...HUD_LABEL_OPTS, align: 'right' });
+  const pipR = 25;
+  const pipGap = 54;
   const total = Math.max(1, SHIELDS | 0 || 3);
   const shields = state.shields | 0;
   for (let i = 0; i < total; i++) {
     const px = right - pipR * 0.8 - (total - 1 - i) * pipGap;
-    drawPip(ctx, px, 44, pipR, i < shields);
+    drawPip(ctx, px, 60, pipR, i < shields);
   }
 }
+
+// HUD labels: small, dim-ish but legible at a 382 px wide thumbnail.
+const HUD_LABEL = 20;
+const HUD_LABEL_COLOR = '#BDB4D2';
+const HUD_LABEL_OPTS = { weight: 0.17, tracking: 0.18, glow: 0.25 };
 
 /** Three segments, one per phase, each in its own heat colour; the live one is lit and filling. */
 function drawPhaseBar(ctx, state, phase) {
   const barX = 400;
   const barW = 480;
-  const barY = 68;
-  const barH = 14;
+  const barY = 64;
+  const barH = 18;
   const seg = barW / PHASES.length;
   const frac = clamp01((state.time || 0) / RUN_SECONDS);
   const fx = barX + frac * barW;
@@ -169,7 +176,7 @@ function drawLootOrb(ctx, o, t) {
   const grow = clamp01(o.age / 0.2);
   const base = o.r || ORB.r;
   const r = base * (0.6 + 0.4 * grow) * (1 + 0.04 * Math.sin(t * 5 + (o.id || 0)));
-  drawSolidDisc(ctx, o.x, o.y, r, COLORS.loot, 0.22);
+  drawSolidDisc(ctx, o.x, o.y, r, COLORS.loot, 0.22, ORB_HALO);
   drawInkText(ctx, String(o.value), o.x, o.y, r * 1.3, COLORS.ink, 0.2);
 }
 
@@ -204,15 +211,24 @@ export function drawInkText(ctx, text, cx, cy, h, color, weight) {
 }
 
 /** Filled disc with a soft outer glow and a thin dark rim so it stands off whatever is behind. */
-export function drawSolidDisc(ctx, x, y, r, color, bloom) {
+export function drawSolidDisc(ctx, x, y, r, color, bloom, halo = 0) {
   ctx.save();
-  const g = ctx.createRadialGradient(x, y, r * 0.8, x, y, r * 1.7);
-  g.addColorStop(0, withRgbaAlpha(color, bloom));
-  g.addColorStop(1, withRgbaAlpha(color, 0));
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(x, y, r * 1.7, 0, TAU);
-  ctx.fill();
+  if (bloom > 0) {
+    const g = ctx.createRadialGradient(x, y, r * 0.8, x, y, r * 1.7);
+    g.addColorStop(0, withRgbaAlpha(color, bloom));
+    g.addColorStop(1, withRgbaAlpha(color, 0));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r * 1.7, 0, TAU);
+    ctx.fill();
+  }
+  // Solid ink halo (in play): cuts the disc out of any neon tube it sits on.
+  if (halo > 0) {
+    ctx.fillStyle = COLORS.ink;
+    ctx.beginPath();
+    ctx.arc(x, y, r + halo, 0, TAU);
+    ctx.fill();
+  }
   ctx.beginPath();
   ctx.arc(x, y, r, 0, TAU);
   ctx.fillStyle = color;
@@ -243,7 +259,7 @@ function drawCashOrb(ctx, o, t) {
   ctx.arc(o.x, o.y, r * 2.1, 0, TAU);
   ctx.fill();
   ctx.restore();
-  drawSolidDisc(ctx, o.x, o.y, r, c, 0);
+  drawSolidDisc(ctx, o.x, o.y, r, c, 0, ORB_HALO);
   ctx.save();
   // Rotating tick marks just outside the disc.
   ctx.strokeStyle = c;
@@ -560,9 +576,21 @@ function drawPip(ctx, x, y, r, lit) {
     ctx.fill();
     ctx.shadowBlur = 0;
   } else {
-    ctx.strokeStyle = COLORS.dim;
-    ctx.globalAlpha = 0.7;
-    ctx.lineWidth = 3;
+    // Lost: a faint red wash, a dim hurt-red outline and a zigzag crack down the middle.
+    ctx.fillStyle = withRgbaAlpha(HURT, 0.14);
+    ctx.fill();
+    ctx.strokeStyle = HURT;
+    ctx.globalAlpha = 0.75;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.globalAlpha = 0.9;
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x + r * 0.12, y - r * 0.85);
+    ctx.lineTo(x - r * 0.22, y - r * 0.3);
+    ctx.lineTo(x + r * 0.2, y + r * 0.1);
+    ctx.lineTo(x - r * 0.1, y + r * 0.6);
     ctx.stroke();
   }
   ctx.restore();
@@ -626,3 +654,5 @@ const TAU = Math.PI * 2;
 const ARENA_W = ARENA.right - ARENA.left;
 const ARENA_H = ARENA.bottom - ARENA.top;
 const LEDGER_GAP = 40;
+const ORB_HALO = 4; // px of solid ink around every orb
+const HURT = COLORS.hurt || '#FF2E55';

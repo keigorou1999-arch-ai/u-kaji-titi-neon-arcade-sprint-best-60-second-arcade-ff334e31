@@ -13,7 +13,7 @@ import { drawBackdrop, drawHud, drawPlayfield } from './drawPlay.js';
 import { drawGameOver, drawPaused, drawTitle } from './screens.js';
 import { createSound } from './audio.js';
 
-const SCREEN_TITLE = 'title';
+const SCREEN_TITLE = 'title'; // > 60s run, HUD score/time/shields > TIME UP|CRUSHED > Space restarts
 const SCREEN_PLAY = 'play';
 const SCREEN_PAUSED = 'paused';
 const SCREEN_OVER = 'over';

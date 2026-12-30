@@ -11,7 +11,8 @@ that drifts around the room and keeps turning toward you. Touch one and you lose
 most and is also the biggest wall.
 
 **The cash-in 0.** A cyan 0 orb is due 6 seconds in (0:54 on the clock), then every 10 seconds and one last time
-at 0:06, but it only appears once at least 5 walls are up, so the room always fills first. Grab it and every wall
+at 0:06. Until 0:06 it only appears once at least 5 walls are up, so the room always fills first; the last one
+needs only 2, so the run nearly always ends on a cash-in (none appears in the final 1.5 seconds). Grab it and every wall
 in the room shatters and pays its value × the multiplier, plus a pile bonus of 5 × the multiplier for every wall
 beyond the third, so the more walls you dare to let pile up, the bigger the cash-in.
 
@@ -20,12 +21,12 @@ A wall keeps the colour of the phase it was born in (amber, orange, red-pink), s
 The run ends at 0:00 (TIME UP) or when your shields run out (CRUSHED). The end screen shows the points you made
 in each phase as three bars. Press Space to run it again.
 
-- Controls: arrow keys or WASD to move, Space / Enter / click to start and restart, P or Esc to pause.
+- Controls: arrow keys or WASD to move, Space / Enter / click to start and restart, P or Esc to pause (P, Esc or Space resumes).
 - Everything is drawn on a 2D canvas with a hand-made single-stroke neon tube font (`game/src/neonFont.js`).
   The same glyph strokes are the numerals' collision shape. There are no images, fonts or network requests.
 - Colour has one meaning each: amber/orange/red-pink = walls (danger) by the phase they were born in, lime = you
-  and your shields (a star spark in a ring; the shields are crests), ice white = orbs not taken yet and the +N
-  points they pay, cyan = the cash-in 0. The HUD score is orange.
+  and your shields (a star spark in a ring; the shields are crests), ice white = orbs not taken yet, the +N
+  points they pay and the HUD score, cyan = the cash-in 0, hurt red = a hit and a lost shield (cracked crest).
 
 ## Run it
 

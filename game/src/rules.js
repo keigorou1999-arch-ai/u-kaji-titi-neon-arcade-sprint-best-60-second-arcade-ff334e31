@@ -5,7 +5,7 @@
 import { ARENA, RUN_SECONDS, COLORS, PHASES, PLAYER, ORB, CASH, NUMERAL, SHIELDS } from './config.js';
 import { GLYPH_ASPECT, glyphStrokes, measureNeonText } from './neonFont.js';
 
-export const EVENT_GRAB = 1;
+export const EVENT_GRAB = 1; // grab n: +n x mult + combo, then n hunts you as a wall
 export const EVENT_HIT = 2;
 export const EVENT_OVER = 4;
 export const EVENT_PHASE = 8;
@@ -279,7 +279,11 @@ export function createRun(random) {
       finalCashDone = true;
       oweCash();
     }
-    if (cashDue && !cashOrbOnField() && state.numerals.length >= CASH.minWalls && spawnCashOrb()) cashDue = false;
+    // The last one only needs finalMinWalls, so the run nearly always ends on a cash-in; none appears
+    // in the closing noSpawnLast seconds, where it could not be reached.
+    const needWalls = finalCashDone ? CASH.finalMinWalls : CASH.minWalls;
+    const tooLate = state.time > RUN_SECONDS - CASH.noSpawnLast;
+    if (cashDue && !tooLate && !cashOrbOnField() && state.numerals.length >= needWalls && spawnCashOrb()) cashDue = false;
   }
 
   // ------------------------------------------------ numerals
