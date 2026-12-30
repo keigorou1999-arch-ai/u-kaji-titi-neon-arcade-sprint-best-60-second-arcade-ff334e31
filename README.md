@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/u-kaji-titi-neon-arcade-sprint-best-60-second-arcade-ff334e31/keigorou1999-arch-ai/u-kaji-titi-neon-arcade-sprint-best-60-second-arcade-ff334e31/rank.svg)](https://make.fun/bounty/u-kaji-titi-neon-arcade-sprint-best-60-second-arcade-ff334e31/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-kaji-titi-neon-arcade-sprint-best-60-second-arcade-ff334e31)
 [![reward](https://make.fun/badge/u-kaji-titi-neon-arcade-sprint-best-60-second-arcade-ff334e31/keigorou1999-arch-ai/u-kaji-titi-neon-arcade-sprint-best-60-second-arcade-ff334e31/reward.svg)](https://make.fun/bounty/u-kaji-titi-neon-arcade-sprint-best-60-second-arcade-ff334e31?utm_source=github&utm_medium=readme&utm_campaign=u-kaji-titi-neon-arcade-sprint-best-60-second-arcade-ff334e31)
 
-**OVERFLOW: every number you grab hunts you as a giant neon digit; the 0 cashes them all in.** A 60-second neon
+**OVERFLOW: every number you grab hunts you as a giant neon digit; grab 0 and they shatter into points.** A 60-second neon
 arcade game. Steer a lime spark with the arrow keys and grab solid white orbs numbered 1 to 9. Each grab pays that
 number × the phase multiplier (plus your combo count), and that number is reborn as a giant bent-glass neon numeral
 that drifts around the room and keeps turning toward you. Touch one and you lose one of 3 shields. A 9 is worth the
@@ -12,7 +12,8 @@ most and is also the biggest wall.
 
 **The cash-in 0.** A cyan 0 orb is due 6 seconds in (0:54 on the clock), then every 10 seconds and one last time
 at 0:06. Until 0:06 it only appears once at least 5 walls are up, so the room always fills first; the last one
-needs only 2, so the run nearly always ends on a cash-in (none appears in the final 1.5 seconds). Grab it and every wall
+needs only 2, so there is a last chance to cash in, but walls you grab after it ride out to the buzzer
+(none appears in the final 1.5 seconds). Grab it and every wall
 in the room shatters and pays its value × the multiplier, plus a pile bonus of 5 × the multiplier for every wall
 beyond the third, so the more walls you dare to let pile up, the bigger the cash-in.
 

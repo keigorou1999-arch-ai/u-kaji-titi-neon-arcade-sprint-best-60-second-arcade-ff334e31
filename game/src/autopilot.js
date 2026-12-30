@@ -3,6 +3,7 @@
 
 import { ARENA, STEP, RUN_SECONDS, PLAYER, NUMERAL } from './config.js';
 import { numeralSegments } from './rules.js';
+import { ORB_DRAW_SCALE, CASH_TICK_OUT } from './drawPlay.js';
 
 /** The bot cashes in once this many walls are up: fewer would waste the cyan 0. */
 const CASH_IN_MIN_WALLS = 5;
@@ -249,6 +250,39 @@ function playStillScore(s) {
   return q;
 }
 
+/** Clear space (px) wanted between an orb's drawn edge and a wall tube's glow, for the still only. */
+const SHOT_ORB_WALL_CLEAR = 8;
+
+/**
+ * How many orbs, as drawn (ORB_DRAW_SCALE x r, plus the ink halo or the cash ticks), touch any wall's
+ * tube including its glow (about one stroke width either side of the centre line). Any wall counts,
+ * dying ones too, since they are still drawn. Used only to pick the screenshot frame: a white orb
+ * sitting on a numeral's line reads as neither pickup nor danger.
+ */
+function orbsOnWalls(s) {
+  let count = 0;
+  for (const o of s.orbs) {
+    const R = o.r * ORB_DRAW_SCALE + (o.kind === 'cash' ? CASH_TICK_OUT : 4) + SHOT_ORB_WALL_CLEAR;
+    for (const n of s.numerals) {
+      const glow = n.height * NUMERAL.strokeRatio; // centre line to the edge of the glow
+      const pad = R + glow;
+      if (o.x < n.x - pad || o.x > n.x + n.width + pad || o.y < n.y - pad || o.y > n.y + n.height + pad) continue;
+      let hit = false;
+      for (const sg of numeralSegments(n)) {
+        if (segDist(o.x, o.y, sg, 0, 0) < pad) {
+          hit = true;
+          break;
+        }
+      }
+      if (hit) {
+        count++;
+        break;
+      }
+    }
+  }
+  return count;
+}
+
 /**
  * Reset the run and play it forward with the autopilot to stage a screenshot.
  * name: 'title' | 'play' | 'over'. Returns {screen, state}.
@@ -279,9 +313,12 @@ export function stageShotRun(name, run, random) {
     // From 38 s the room holds HOT (orange) and OVERFLOW (red-pink) walls, so the still shows the
     // heat climbing. The bots leave the cash orb alone so the room keeps filling while the cyan 0
     // waits. Each take replays the run (its random just carries on, so this stays deterministic) and
-    // the best-scoring frame of all takes is kept (see playStillScore).
+    // the best-scoring frame of all takes is kept (see playStillScore). Frames where every orb is clear
+    // of the wall tubes win over any frame with an orb on a tube; the latter is only a fallback.
     let best = null;
     let bestScore = -Infinity;
+    let fallback = null;
+    let fallbackScore = -Infinity;
     for (let take = 0; take < PLAY_TAKES.length; take++) {
       if (take > 0) run.reset();
       const opts = PLAY_TAKES[take];
@@ -291,12 +328,19 @@ export function stageShotRun(name, run, random) {
         run.step(STEP, autopilotAxis(s, opts));
         if (i++ % 3) continue;
         const q = playStillScore(s);
-        if (q > bestScore) {
-          bestScore = q;
-          best = cloneState(s);
+        if (q === -Infinity) continue;
+        if (orbsOnWalls(s) === 0) {
+          if (q > bestScore) {
+            bestScore = q;
+            best = cloneState(s);
+          }
+        } else if (q > fallbackScore) {
+          fallbackScore = q;
+          fallback = cloneState(s);
         }
       }
     }
+    if (!best) best = fallback;
     if (best) restoreState(run, best);
     return { screen: 'play', state: run.state };
   }

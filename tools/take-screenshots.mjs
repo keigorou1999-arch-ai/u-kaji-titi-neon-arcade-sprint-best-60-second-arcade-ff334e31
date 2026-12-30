@@ -1,14 +1,14 @@
 // Renders the three judge screenshots from the game's own code with headless Chrome:
 // serves game/ on a local port, opens ?shot=title|play|over, and writes 1280x800 JPEGs to screenshots/.
 // Usage: node tools/take-screenshots.mjs [titleSeed] [playSeed] [overSeed] [outDir]
-// (the committed shots use 3 16 16: no arguments gives exactly those)
+// (the committed shots use 3 14 16: no arguments gives exactly those)
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
-const [titleSeed = '3', playSeed = '16', overSeed = '16', outArg] = process.argv.slice(2);
+const [titleSeed = '3', playSeed = '14', overSeed = '16', outArg] = process.argv.slice(2);
 const chrome = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const port = 8097;
 const shots = [

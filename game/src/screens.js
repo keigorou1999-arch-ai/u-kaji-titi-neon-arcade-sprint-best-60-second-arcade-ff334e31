@@ -36,7 +36,7 @@ export function drawTitle(ctx, demoState, now, best) {
       { text: 'TO HUNT YOU', color: COLORS.score, gap: tagH * 0.62 },
     ],
     CX,
-    222,
+    212,
     tagH,
     { tracking: 0.2, glow: 0.8 },
   );
@@ -44,8 +44,8 @@ export function drawTitle(ctx, demoState, now, best) {
   // Two beats on one grid: column centres, a shared row centre and shared caption baselines.
   const colA = 330;
   const colB = 950;
-  const rowMid = 384;
-  const capY = 484;
+  const rowMid = 370;
+  const capY = 466;
   const capH = 24;
   const capGap = 34;
   const capOpts = { tracking: 0.22, glow: 0.75, align: 'center' };
@@ -64,7 +64,7 @@ export function drawTitle(ctx, demoState, now, best) {
       { text: 'GRAB A 7:', color: COLORS.loot },
       { text: '+14', color: COLORS.loot, gap: capH * 0.7 },
       { text: '(', color: COLORS.phaseHeat[1], paren: -1, gap: capH * 0.9 },
-      { text: 'HOT ×2', color: COLORS.phaseHeat[1], gap: capH * 0.35 },
+      ...multRuns('HOT', 2, COLORS.phaseHeat[1], capH, capH * 0.35),
       { text: ')', color: COLORS.phaseHeat[1], paren: 1, gap: capH * 0.35 },
     ],
     colA,
@@ -82,24 +82,24 @@ export function drawTitle(ctx, demoState, now, best) {
   drawNeonText(ctx, 'THEY ALL SHATTER INTO POINTS', colB, capY + capGap, capH, COLORS.loot, capOpts);
 
   // Line 1: the run's shape. Sixty seconds that heat up through three phases (each in its heat).
-  const ph = 26;
+  const ph = 30;
   const ladder = [{ text: '60 SECONDS', color: COLORS.loot }];
   PHASES.forEach((p, i) => {
-    ladder.push({ text: ' ', color: i === 0 ? COLORS.loot : COLORS.phaseHeat[i], chev: true, gap: ph * 0.7 });
-    ladder.push({ text: `${p.name} ×${p.mult}`, color: COLORS.phaseHeat[i], gap: ph * 0.7 });
+    ladder.push({ text: ' ', color: i === 0 ? COLORS.loot : COLORS.phaseHeat[i], chev: true, gap: ph * 0.6 });
+    ladder.push(...multRuns(p.name, p.mult, COLORS.phaseHeat[i], ph, ph * 0.6));
   });
-  drawRuns(ctx, ladder, CX, 606, ph, { tracking: 0.22, glow: 0.8 });
+  drawRuns(ctx, ladder, CX, 584, ph, { tracking: 0.2, glow: 0.8 });
 
   // Line 2: the prompt, flanked by the controls and the shields, all on one centre line.
   // PRESS SPACE is the loudest thing below the name: biggest, brightest, inside a lit lime frame.
-  const pH = 50;
-  const pY = 668;
+  const pH = 48;
+  const pY = 676;
   const pOpts = { tracking: 0.26, glow: 1.7, weight: 0.1 };
   const pW = measureNeonText('PRESS SPACE', pH, pOpts);
   const bx = CX - pW / 2 - 30;
   const bw = pW + 60;
-  const by = pY - 18;
-  const bh = pH + 36;
+  const by = pY - 16;
+  const bh = pH + 32;
   ctx.save();
   ctx.fillStyle = 'rgba(184,255,61,0.10)';
   ctx.strokeStyle = COLORS.player;
@@ -117,9 +117,9 @@ export function drawTitle(ctx, demoState, now, best) {
   const sY = pY + (pH - sH) / 2;
   const sOpts = { tracking: 0.2, glow: 0.5, alpha: 0.95 };
   drawNeonText(ctx, 'ARROW KEYS', bx - 28, sY, sH, COLORS.loot, { ...sOpts, align: 'right' });
-  const sw = drawNeonText(ctx, '3 SHIELDS', bx + bw + 28, sY, sH, COLORS.loot, { ...sOpts, align: 'left' });
-  // Three small lime crests, the same silhouette the HUD uses for your shields.
-  for (let i = 0; i < 3; i++) drawCrest(ctx, bx + bw + 28 + sw + 26 + i * 32, sY + sH / 2, 14);
+  const sw = drawNeonText(ctx, '3 SHIELDS', bx + bw + 24, sY, sH, COLORS.loot, { ...sOpts, align: 'left' });
+  // Three lime crests, the same silhouette the HUD uses for your shields, big enough to read as shields.
+  for (let i = 0; i < 3; i++) drawCrest(ctx, bx + bw + 24 + sw + 34 + i * 42, sY + sH / 2, 21);
 }
 
 /**
@@ -135,14 +135,20 @@ export function drawGameOver(ctx, state, now, best, isNewBest) {
   const st = s.stats || {};
   const num = (v) => String(Math.floor(v || 0));
   const crushed = s.endReason === 'crushed';
-  drawNeonText(ctx, crushed ? 'CRUSHED' : 'TIME UP', CX, 14, 76, crushed ? COLORS.hurt : COLORS.player, {
+  // Laid out in units 10% larger than pixels, scaled about the centre line, so the block fills more
+  // of the frame (it survives a 382px thumbnail) with even top and bottom margins.
+  ctx.save();
+  ctx.translate(CX, 0);
+  ctx.scale(OVER_K, OVER_K);
+  ctx.translate(-CX, 0);
+  drawNeonText(ctx, crushed ? 'CRUSHED' : 'TIME UP', CX, 32, 76, crushed ? COLORS.hurt : COLORS.player, {
     align: 'center',
     tracking: 0.2,
     glow: 1.2,
   });
 
-  drawNeonText(ctx, 'FINAL SCORE', CX, 112, 32, COLORS.loot, { align: 'center', tracking: 0.3, glow: 0.7 });
-  drawNeonText(ctx, num(s.score), CX, 160, 118, COLORS.score, {
+  drawNeonText(ctx, 'FINAL SCORE', CX, 122, 32, COLORS.loot, { align: 'center', tracking: 0.3, glow: 0.7 });
+  drawNeonText(ctx, num(s.score), CX, 168, 118, COLORS.score, {
     align: 'center',
     tracking: 0.16,
     weight: 0.1,
@@ -152,7 +158,7 @@ export function drawGameOver(ctx, state, now, best, isNewBest) {
   // One row under the score: how long you lasted (only when crushed early), then NEW BEST as a lit
   // lime badge, or the standing best.
   const bestVal = Math.max(Math.floor(best || 0), isNewBest ? Math.floor(s.score || 0) : 0);
-  const rowY = 302;
+  const rowY = 306;
   const rh = 36;
   const parts = [];
   if (crushed) parts.push({ kind: 'runs', runs: [
@@ -194,7 +200,7 @@ export function drawGameOver(ctx, state, now, best, isNewBest) {
   }
 
   // Points per phase: WARM / HOT / OVERFLOW, each bar in its phase heat, length in proportion.
-  drawPhaseBars(ctx, st.phaseScore, 376);
+  drawPhaseBars(ctx, st.phaseScore, 374);
 
   // Four stats as a 2x2 grid of big label/value pairs, so each survives a thumbnail.
   const sh = 38;
@@ -213,10 +219,11 @@ export function drawGameOver(ctx, state, now, best, isNewBest) {
       runs.push({ text: label, color: COLORS.loot, gap: k ? sh * 0.8 : 0 });
       runs.push({ text: value, color, gap: sh * 0.45 });
     }
-    drawRuns(ctx, runs, CX, 552 + row * 54, sh, sOpts);
+    drawRuns(ctx, runs, CX, 538 + row * 50, sh, sOpts);
   }
 
-  drawNeonText(ctx, 'PRESS SPACE TO RUN IT AGAIN', CX, 690, 40, COLORS.player, { align: 'center', tracking: 0.22, glow: 1.3, alpha: pulseAlpha(now) });
+  drawNeonText(ctx, 'PRESS SPACE TO RUN IT AGAIN', CX, 654, 40, COLORS.player, { align: 'center', tracking: 0.22, glow: 1.3, alpha: pulseAlpha(now) });
+  ctx.restore();
 }
 
 /** Pause overlay, drawn over whatever frame is already on the canvas. */
@@ -234,6 +241,21 @@ const W = VIEW.width;
 const H = VIEW.height;
 const MARGIN = 64;
 const CX = W / 2;
+/** Width of the drawn multiplier sign as a fraction of the text height (the cross spans 0.8 of it). */
+const TIMES_K = 0.78;
+/** Space between a phase name and its × (fraction of height), so "WARM ×1" never reads as one word. */
+const MULT_GAP = 0.6;
+/** Game-over layout scale (see drawGameOver). */
+const OVER_K = 1.1;
+
+/** "NAME ×N" as runs: the name, a big drawn ×, then the number, all in one colour. */
+function multRuns(name, mult, color, h, gap = 0) {
+  return [
+    { text: name, color, gap },
+    { text: '', color, times: true, gap: h * MULT_GAP },
+    { text: String(mult), color, gap: h * 0.2 },
+  ];
+}
 
 /** A soft breathing prompt that never goes dark, so a still frame always shows it: alpha 0.6..1. */
 function pulseAlpha(now, period = 1.2) {
@@ -296,25 +318,37 @@ function clock(sec) {
 }
 
 /** A small lit lime shield crest (flat top, round sides, pointed foot), r tall each way, as in the HUD. */
-function drawCrest(ctx, x, y, r) {
-  const w = r * 0.78;
-  const top = y - r * 0.85;
+function drawCrest(ctx, x, y, r, inner = r >= 18) {
+  const path = (rr) => {
+    const w = rr * 0.78;
+    const top = y - rr * 0.85;
+    ctx.beginPath();
+    ctx.moveTo(x - w, top);
+    ctx.lineTo(x + w, top);
+    ctx.lineTo(x + w, y);
+    ctx.quadraticCurveTo(x + w, y + rr * 0.6, x, y + rr);
+    ctx.quadraticCurveTo(x - w, y + rr * 0.6, x - w, y);
+    ctx.closePath();
+  };
   ctx.save();
   ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(x - w, top);
-  ctx.lineTo(x + w, top);
-  ctx.lineTo(x + w, y);
-  ctx.quadraticCurveTo(x + w, y + r * 0.6, x, y + r);
-  ctx.quadraticCurveTo(x - w, y + r * 0.6, x - w, y);
-  ctx.closePath();
+  path(r);
   ctx.strokeStyle = COLORS.ink;
   ctx.lineWidth = 3;
   ctx.stroke();
   ctx.fillStyle = COLORS.player;
   ctx.shadowColor = COLORS.player;
-  ctx.shadowBlur = 8;
+  ctx.shadowBlur = 10;
   ctx.fill();
+  if (inner) {
+    // A big crest gets an inset dark rim, so it reads as a shield badge rather than a blob.
+    ctx.shadowBlur = 0;
+    path(r * 0.6);
+    ctx.strokeStyle = COLORS.ink;
+    ctx.globalAlpha = 0.75;
+    ctx.lineWidth = Math.max(2, r * 0.13);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -338,7 +372,7 @@ function roundRect(ctx, x, y, w, h, r) {
  * in place of the text; run.alpha overrides the alpha for that run.
  */
 function drawRuns(ctx, runs, cx, y, h, opts = {}) {
-  const widths = runs.map((r) => measureNeonText(r.text, h, opts));
+  const widths = runs.map((r) => (r.times ? h * TIMES_K : measureNeonText(r.text, h, opts)));
   const total = widths.reduce((a, b, i) => a + b + (runs[i].gap || 0), 0);
   let x = cx - total / 2;
   runs.forEach((r, i) => {
@@ -351,9 +385,21 @@ function drawRuns(ctx, runs, cx, y, h, opts = {}) {
       ctx.shadowColor = r.color;
       ctx.shadowBlur = 8;
       ctx.beginPath();
-      ctx.arc(mx, my, h * 0.09, 0, Math.PI * 2);
+      // Big enough to survive a thumbnail (a 0.09h dot vanished at 382px wide).
+      ctx.arc(mx, my, h * 0.17, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
+    } else if (r.times) {
+      // The font's lower-case x is under half the cap height: draw the multiplier sign big instead.
+      const k = h * TIMES_K * 0.4;
+      const ty = y + h * 0.54;
+      drawNeonPath(
+        ctx,
+        [[[mx - k, ty - k], [mx + k, ty + k]], [[mx + k, ty - k], [mx - k, ty + k]]],
+        r.color,
+        h * (opts.weight ?? 0.11),
+        opts.glow ?? 0.8,
+      );
     } else if (r.paren) {
       // The neon font has no brackets: a short bent tube, opening towards the text it encloses.
       const pts = [];
@@ -452,10 +498,10 @@ function drawCashOut(ctx, cx, cy) {
   ctx.save();
   ctx.strokeStyle = COLORS.cash;
   ctx.shadowColor = COLORS.cash;
-  ctx.shadowBlur = 16;
-  ctx.globalAlpha = 0.5;
-  ctx.lineWidth = 3;
-  ctx.setLineDash([3, 14]);
+  ctx.shadowBlur = 14;
+  ctx.globalAlpha = 0.9;
+  ctx.lineWidth = 5;
+  ctx.setLineDash([10, 16]);
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.arc(cx, cy, 86, 0, Math.PI * 2);
@@ -465,11 +511,12 @@ function drawCashOut(ctx, cx, cy) {
   const chips = [
     [-128, -74, '+12', 2],
     [124, -78, '+27', 2],
-    [132, 66, '+15', 2],
-    [-122, 70, '+9', 2],
+    [136, 54, '+15', 2],
+    [-128, 56, '+9', 2],
   ];
   const ch = 30;
   for (const [dx, dy, text, heat] of chips) {
+    // The flying shards are wall pieces (wall heat); the numbers they pay are points (ice white).
     const color = COLORS.phaseHeat[heat];
     const d = Math.hypot(dx, dy);
     const ux = dx / d;
@@ -486,7 +533,7 @@ function drawCashOut(ctx, cx, cy) {
     ];
     drawNeonPath(ctx, [streak], color, 3, 0.6);
     drawNeonPath(ctx, shards, color, 4, 0.7);
-    drawNeonText(ctx, text, bx, by - ch / 2, ch, color, { align: 'center', tracking: 0.1, weight: 0.14, glow: 0.9 });
+    drawNeonText(ctx, text, bx, by - ch / 2, ch, COLORS.points, { align: 'center', tracking: 0.1, weight: 0.14, glow: 0.9 });
   }
 
   const th = 72;
@@ -502,7 +549,7 @@ function drawPhaseBars(ctx, scores, y0) {
   const vals = PHASES.map((_, i) => Math.max(0, Math.floor((has && scores[i]) || 0)));
   const max = Math.max(1, ...vals);
   const h = 38;
-  const step = 54;
+  const step = 50;
   const labelRight = 540;
   const barX = 570;
   const barMax = 360;
@@ -511,7 +558,10 @@ function drawPhaseBars(ctx, scores, y0) {
     const y = y0 + i * step;
     const mid = y + h / 2;
     const c = COLORS.phaseHeat[i];
-    drawNeonText(ctx, `${p.name} ×${p.mult}`, labelRight, y, h, c, { tracking: 0.2, glow: 0.8, align: 'right' });
+    const lOpts = { tracking: 0.2, glow: 0.8 };
+    const label = multRuns(p.name, p.mult, c, h);
+    const lw = measureNeonText(p.name, h, lOpts) + h * (MULT_GAP + TIMES_K + 0.2) + measureNeonText(String(p.mult), h, lOpts);
+    drawRuns(ctx, label, labelRight - lw / 2, y, h, lOpts);
     if (has) {
       const len = vals[i] > 0 ? Math.max(barMin, (barMax * vals[i]) / max) : 0;
       // Round caps add half the tube width at each end, so inset the path to keep the drawn length true.

@@ -31,8 +31,8 @@ export function drawHud(ctx, state, now) {
   const phase = phaseIndex(state.phase);
 
   // Left: score in ice white (points colour, never a wall heat) under a small SCORE label.
-  drawNeonText(ctx, 'SCORE', 38, 7, HUD_LABEL, HUD_LABEL_COLOR, HUD_LABEL_OPTS);
-  const scoreW = drawNeonText(ctx, String(state.score | 0), 36, 36, 48, COLORS.points, {
+  drawNeonText(ctx, 'SCORE', 38, HUD_TOP, HUD_LABEL, HUD_LABEL_COLOR, HUD_LABEL_OPTS);
+  const scoreW = drawNeonText(ctx, String(state.score | 0), 36, HUD_TOP + HUD_LABEL + 4, 44, COLORS.points, {
     weight: 0.18,
     tracking: 0.14,
     glow: 0.7,
@@ -42,7 +42,7 @@ export function drawHud(ctx, state, now) {
     const label = `COMBO ${state.combo}`;
     const size = 30;
     const cx = Math.min(36 + scoreW + 24, 420 - measureNeonText(label, size, { tracking: 0.16 }));
-    drawNeonText(ctx, label, cx, 42, size, COLORS.loot, { weight: 0.16, tracking: 0.16, glow: 0.8 });
+    drawNeonText(ctx, label, cx, HUD_TOP + 34, size, COLORS.loot, { weight: 0.16, tracking: 0.16, glow: 0.8 });
   }
 
   // Centre: time left.
@@ -50,7 +50,7 @@ export function drawHud(ctx, state, now) {
   const urgent = left < 10 && !state.over;
   let tAlpha = 1;
   if (urgent) tAlpha = 0.6 + 0.4 * (0.5 + 0.5 * Math.cos(left * TAU));
-  drawNeonText(ctx, formatTime(left), 520, 6, 50, urgent ? COLORS.hurt : COLORS.loot, {
+  drawNeonText(ctx, formatTime(left), 520, HUD_TOP, 50, urgent ? COLORS.hurt : COLORS.loot, {
     align: 'center',
     alpha: tAlpha,
     weight: 0.17,
@@ -59,7 +59,7 @@ export function drawHud(ctx, state, now) {
 
   // The difficulty, said in one big word beside the clock, in that phase's heat colour.
   const ph = PHASES[phase] || PHASES[0];
-  drawNeonText(ctx, `${ph.name} x${ph.mult}`, 606, 8, 46, heatColor(phase), {
+  drawNeonText(ctx, `${ph.name} x${ph.mult}`, 606, HUD_TOP + 2, 46, heatColor(phase), {
     align: 'left',
     weight: 0.18,
     tracking: 0.12,
@@ -70,28 +70,30 @@ export function drawHud(ctx, state, now) {
 
   // Right: SHIELDS label over lime shield crests; a lost one is a cracked, dim hurt-red outline.
   const right = 1242;
-  drawNeonText(ctx, 'SHIELDS', right, 7, HUD_LABEL, HUD_LABEL_COLOR, { ...HUD_LABEL_OPTS, align: 'right' });
-  const pipR = 25;
+  drawNeonText(ctx, 'SHIELDS', right, HUD_TOP, HUD_LABEL, HUD_LABEL_COLOR, { ...HUD_LABEL_OPTS, align: 'right' });
+  const pipR = 23;
   const pipGap = 54;
   const total = Math.max(1, SHIELDS | 0 || 3);
   const shields = state.shields | 0;
   for (let i = 0; i < total; i++) {
     const px = right - pipR * 0.8 - (total - 1 - i) * pipGap;
-    drawPip(ctx, px, 60, pipR, i < shields);
+    drawPip(ctx, px, HUD_TOP + HUD_LABEL + 4 + pipR * 0.85, pipR, i < shields);
   }
 }
 
-// HUD labels: small, dim-ish but legible at a 382 px wide thumbnail.
-const HUD_LABEL = 20;
-const HUD_LABEL_COLOR = '#BDB4D2';
-const HUD_LABEL_OPTS = { weight: 0.17, tracking: 0.18, glow: 0.25 };
+// HUD labels: 28 px so they still read (~8 px) on a 382 px wide thumbnail; HUD_TOP keeps the band
+// off the canvas top edge.
+const HUD_TOP = 10;
+const HUD_LABEL = 28;
+const HUD_LABEL_COLOR = '#D2CAE6';
+const HUD_LABEL_OPTS = { weight: 0.19, tracking: 0.14, glow: 0.3 };
 
 /** Three segments, one per phase, each in its own heat colour; the live one is lit and filling. */
 function drawPhaseBar(ctx, state, phase) {
   const barX = 400;
   const barW = 480;
-  const barY = 64;
-  const barH = 18;
+  const barY = 66;
+  const barH = 16;
   const seg = barW / PHASES.length;
   const frac = clamp01((state.time || 0) / RUN_SECONDS);
   const fx = barX + frac * barW;
@@ -174,11 +176,22 @@ function drawOrbs(ctx, state, t) {
  */
 function drawLootOrb(ctx, o, t) {
   const grow = clamp01(o.age / 0.2);
-  const base = o.r || ORB.r;
-  const r = base * (0.6 + 0.4 * grow) * (1 + 0.04 * Math.sin(t * 5 + (o.id || 0)));
+  const base = (o.r || ORB.r) * ORB_DRAW_SCALE;
+  const r = base * (0.6 + 0.4 * grow) * (1 + 0.03 * Math.sin(t * 5 + (o.id || 0)));
   drawSolidDisc(ctx, o.x, o.y, r, COLORS.loot, 0.22, ORB_HALO);
-  drawInkText(ctx, String(o.value), o.x, o.y, r * 1.3, COLORS.ink, 0.2);
+  drawInkText(ctx, String(o.value), o.x, o.y, r * ORB_INK_H, COLORS.ink, ORB_INK_WEIGHT);
 }
+
+/**
+ * Orbs are drawn ORB_DRAW_SCALE x their rules radius (ORB.r 30 -> 42, CASH.r 34 -> ~48) so the number
+ * reads on a thumbnail. The rules grab an orb at centre distance o.r + PLAYER.r * 2 (66 px for a value
+ * orb), so a 42 px disc overlaps the 36 px lime ring by at most ~12 px before it is taken: kept at the
+ * low end (1.4) on purpose so "touched but not taken" never shows for more than a frame or two.
+ * The digit is ORB_INK_H x the drawn radius tall (~48 px) in a heavy ink stroke.
+ */
+export const ORB_DRAW_SCALE = 1.4;
+const ORB_INK_H = 1.15;
+const ORB_INK_WEIGHT = 0.25;
 
 /** Plain solid strokes of the neon glyphs (no halo), centred on (cx, cy): dark print on a light disc. */
 export function drawInkText(ctx, text, cx, cy, h, color, weight) {
@@ -248,7 +261,7 @@ function drawCashOrb(ctx, o, t) {
   const c = COLORS.cash;
   const grow = clamp01(o.age / 0.3);
   const pulse = 0.5 + 0.5 * Math.sin(t * 2.6 + (o.id || 0));
-  const r = (o.r || CASH.r) * (0.6 + 0.4 * grow) * (1 + 0.06 * pulse);
+  const r = (o.r || CASH.r) * ORB_DRAW_SCALE * (0.6 + 0.4 * grow) * (1 + 0.04 * pulse);
   ctx.save();
   // Soft cyan bloom behind it so it pops from across the room.
   const g = ctx.createRadialGradient(o.x, o.y, r * 0.3, o.x, o.y, r * 2.1);
@@ -276,12 +289,15 @@ function drawCashOrb(ctx, o, t) {
     const ca = Math.cos(a);
     const sa = Math.sin(a);
     ctx.moveTo(o.x + ca * (r + 7), o.y + sa * (r + 7));
-    ctx.lineTo(o.x + ca * (r + 17), o.y + sa * (r + 17));
+    ctx.lineTo(o.x + ca * (r + CASH_TICK_OUT), o.y + sa * (r + CASH_TICK_OUT));
   }
   ctx.stroke();
   ctx.restore();
-  drawInkText(ctx, '0', o.x, o.y, r * 1.3, COLORS.ink, 0.2);
+  drawInkText(ctx, '0', o.x, o.y, r * ORB_INK_H, COLORS.ink, ORB_INK_WEIGHT);
 }
+
+/** How far (px) past the cash disc its tick marks reach. */
+export const CASH_TICK_OUT = 15;
 
 // ---------------------------------------------------------------------------------------------
 // Effects

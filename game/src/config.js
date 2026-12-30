@@ -6,7 +6,7 @@
  * The run's three phases: what orbs carry, how fast numerals drift, how hard they turn toward you
  * (hunt, radians per second), how many orbs can wait on the floor, and the score multiplier.
  */
-export const PHASES = [ // 60s: x1 > x2 > x3, faster walls
+export const PHASES = [ // every 20s x1>x2>x3, faster walls; more walls = bigger cash-in
   { name: 'WARM', from: 0, values: [1, 4], speed: 85, hunt: 0.26, orbs: 3, mult: 1 },
   { name: 'HOT', from: 20, values: [2, 7], speed: 130, hunt: 0.4, orbs: 4, mult: 2 },
   { name: 'OVERFLOW', from: 40, values: [4, 9], speed: 165, hunt: 0.45, orbs: 5, mult: 3 },
