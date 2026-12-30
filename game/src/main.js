@@ -1,23 +1,79 @@
-// Game loop: title -> one 60 s run -> TIME UP or CRUSHED -> Space runs it again. Input is read every
+// Game loop: title -> one 60 s run -> TIME UP or CRUSHED (a 1 s closing beat over the frozen room)
+// -> result screen -> Space runs it again. Input is read every
 // frame, the run advances in fixed 1/60 s steps, and the screen (title/play/paused/over) is painted. The title screen is a still card
 // over a calm floor; a demo run steered by the autopilot keeps ticking behind it, unseen.
 //
 // ?seed=N fixes the run. ?shot=title|play|over stages that scene for a screenshot, paints it twice
-// and sets window.__shotReady.
+// and sets window.__shotReady (shot=over goes straight to the result screen, no closing beat).
 import { BEST_KEY, STEP, VIEW } from './config.js';
-import { createRun, EVENT_CASH, EVENT_EXPIRE, EVENT_GRAB, EVENT_HIT, EVENT_OVER, EVENT_PHASE } from './rules.js';
-import { createRandom } from './random.js';
+import {
+  createRandom, createRun, ENDING_SECONDS, EVENT_BUZZER, EVENT_CASH, EVENT_EXPIRE, EVENT_GRAB, EVENT_HIT, EVENT_OVER, EVENT_PHASE,
+  RESULT_INPUT_LOCK,
+} from './rules.js';
 import { autopilotAxis, stageShotRun } from './autopilot.js';
-import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
 import { drawBackdrop, drawHud, drawPlayfield } from './drawPlay.js';
 import { drawGameOver, drawPaused, drawTitle } from './screens.js';
 import { createSound } from './audio.js';
 
-const SCREEN_TITLE = 'title'; // 60s, arrows, score HUD > TIME UP|CRUSHED > Space restarts
+const SCREEN_TITLE = 'title'; // 60s, arrows > TIME UP (buzzer pays walls)|CRUSHED > Space again
 const SCREEN_PLAY = 'play';
 const SCREEN_PAUSED = 'paused';
+const SCREEN_ENDING = 'ending'; // the run is over; the room holds still for ENDING_SECONDS
 const SCREEN_OVER = 'over';
 const MAX_FRAME = 0.25;
+
+// Arrow keys (or WASD) steer; Space / Enter / a click start and restart; P or Escape pauses.
+// One-shot presses are queued as bit flags so a press between two frames is never lost.
+
+const ACTION_CONFIRM = 1;
+const ACTION_PAUSE = 2;
+
+const KEYS = {
+  ArrowLeft: 'left', KeyA: 'left',
+  ArrowRight: 'right', KeyD: 'right',
+  ArrowUp: 'up', KeyW: 'up',
+  ArrowDown: 'down', KeyS: 'down',
+};
+const CONFIRM = new Set(['Space', 'Enter']);
+const PAUSE = new Set(['KeyP', 'Escape']);
+
+function createInput(target) {
+  const held = { left: false, right: false, up: false, down: false };
+  let actions = 0;
+
+  window.addEventListener('keydown', (event) => {
+    const dir = KEYS[event.code];
+    if (dir) held[dir] = true;
+    else if (CONFIRM.has(event.code)) {
+      if (!event.repeat) actions |= ACTION_CONFIRM;
+    } else if (PAUSE.has(event.code)) {
+      if (!event.repeat) actions |= ACTION_PAUSE;
+    } else return;
+    event.preventDefault();
+  });
+  window.addEventListener('keyup', (event) => {
+    const dir = KEYS[event.code];
+    if (dir) held[dir] = false;
+  });
+  window.addEventListener('blur', () => {
+    held.left = held.right = held.up = held.down = false;
+  });
+  target.addEventListener('pointerdown', () => {
+    actions |= ACTION_CONFIRM;
+  });
+
+  return {
+    /** The steering axis, each of x and y -1, 0 or 1. */
+    axis() {
+      return { x: (held.right ? 1 : 0) - (held.left ? 1 : 0), y: (held.down ? 1 : 0) - (held.up ? 1 : 0) };
+    },
+    takeActions() {
+      const taken = actions;
+      actions = 0;
+      return taken;
+    },
+  };
+}
 
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
@@ -60,9 +116,9 @@ function endFrame() {
   ctx.restore();
 }
 
-function paintPlay(state, now) {
+function paintPlay(state, now, ending = null) {
   drawBackdrop(ctx, state, now);
-  drawPlayfield(ctx, state, now);
+  drawPlayfield(ctx, state, now, ending);
   drawHud(ctx, state, now);
 }
 
@@ -112,6 +168,8 @@ function runGame() {
   let accumulator = 0;
   let last = performance.now();
   let lastTick = 99;
+  let endingTime = 0; // seconds into the closing beat
+  let overSince = 0; // performance.now() when the result screen came up
 
   function announce(message) {
     status.textContent = message;
@@ -128,22 +186,34 @@ function runGame() {
     announce('Run started. 60 seconds. 3 shields.');
   }
 
+  /** The run just ended: hold the room for the closing beat; the result screen follows in showResult. */
   function endRun() {
-    screen = SCREEN_OVER;
-    run.state.hitFlash = 0; // the last hit's red tint must not freeze onto the result screen
+    screen = SCREEN_ENDING;
+    endingTime = 0;
     if (run.state.score > best) {
       best = run.state.score;
       newBest = true;
       saveBest(best);
     }
     sound.over(run.state.endReason);
-    announce(`${run.state.endReason === 'time' ? 'Time up' : 'Crushed'}. Score ${run.state.score}. Best ${best}.`);
+    const buzz = run.state.stats.buzzerPoints;
+    const buzzText = buzz > 0 ? ` Buzzer paid ${buzz}.` : '';
+    announce(`${run.state.endReason === 'time' ? 'Time up' : 'Crushed'}.${buzzText} Score ${run.state.score}. Best ${best}.`);
+  }
+
+  function showResult() {
+    screen = SCREEN_OVER;
+    run.state.hitFlash = 0; // the last hit's red tint must not freeze onto the result screen
+    overSince = performance.now();
   }
 
   function handleActions() {
     const actions = input.takeActions();
     if (actions) sound.unlock();
-    if (actions & ACTION_CONFIRM && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) startRun();
+    // Taps during the closing beat and the first RESULT_INPUT_LOCK s of the result screen are dropped,
+    // so a key mashed at the buzzer cannot skip straight past the score.
+    const resultReady = screen === SCREEN_OVER && performance.now() - overSince >= RESULT_INPUT_LOCK * 1000;
+    if (actions & ACTION_CONFIRM && (screen === SCREEN_TITLE || resultReady)) startRun();
     else if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
       screen = SCREEN_PAUSED;
       announce('Paused.');
@@ -170,6 +240,7 @@ function runGame() {
       sound.cashIn(run.state.effects.filter((e) => e.kind === 'popup' && e.age < 0.02).length - 1);
       announce(`Cash in: ${run.state.score} points so far.`);
     }
+    if (events & EVENT_BUZZER) sound.cashIn(run.state.stats.buzzerWalls);
     if (events & EVENT_PHASE) sound.phase(run.state.phase);
     if (events & EVENT_EXPIRE) sound.expire();
     const whole = Math.ceil(run.state.timeLeft);
@@ -188,12 +259,18 @@ function runGame() {
     while (accumulator >= STEP) {
       if (screen === SCREEN_TITLE) stepDemo();
       else if (screen === SCREEN_PLAY) stepPlay();
+      else if (screen === SCREEN_ENDING) {
+        run.settle(STEP);
+        endingTime += STEP;
+        if (endingTime >= ENDING_SECONDS) showResult();
+      }
       accumulator -= STEP;
     }
     const t = now / 1000;
     beginFrame();
     if (screen === SCREEN_TITLE) drawTitle(ctx, demo.state, t, best);
     else if (screen === SCREEN_OVER) drawGameOver(ctx, run.state, t, best, newBest);
+    else if (screen === SCREEN_ENDING) paintPlay(run.state, t, Math.min(1, endingTime / ENDING_SECONDS));
     else {
       paintPlay(run.state, t);
       if (screen === SCREEN_PAUSED) drawPaused(ctx);

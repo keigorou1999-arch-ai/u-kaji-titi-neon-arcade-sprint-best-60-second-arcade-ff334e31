@@ -501,8 +501,9 @@ function drawHunt(ctx, x, cy) {
 }
 
 /**
- * Beat 2's picture: the cash-in. A cyan blast ring around one big cyan total (+63); the walls'
- * pieces fly out of it as point chips, all at OVERFLOW ×3 (4, 9, 5 and 3 walls: +12 +27 +15 +9 = 63).
+ * Beat 2's picture: the cash-in. A cyan blast ring around one big cyan total (+57); the walls'
+ * pieces fly out of it as point chips, all at OVERFLOW ×3 (4, 9 and 6 walls: +12 +27 +18 = 57). Three walls
+ * is below CASH.pileFrom's pile bonus, so the sum is exactly what rules.js cashIn() pays.
  */
 function drawCashOut(ctx, cx, cy) {
   ctx.save();
@@ -519,11 +520,10 @@ function drawCashOut(ctx, cx, cy) {
   ctx.restore();
 
   const chips = [
-    [-130, -64, '+12', 2],
-    [126, -66, '+27', 2],
-    // The lower two sit higher than the upper two, so their shards stay clear of the caption below.
-    [138, 40, '+15', 2],
-    [-130, 42, '+9', 2],
+    [-132, -60, '+12', 2],
+    [128, -62, '+27', 2],
+    // The lower chip sits higher than the upper two, so its shards stay clear of the caption below.
+    [136, 42, '+18', 2],
   ];
   const ch = 30;
   for (const [dx, dy, text, heat] of chips) {
@@ -548,7 +548,7 @@ function drawCashOut(ctx, cx, cy) {
   }
 
   const th = 72;
-  drawNeonText(ctx, '+63', cx, cy - th / 2, th, COLORS.cash, { align: 'center', tracking: 0.1, weight: 0.11, glow: 1.4 });
+  drawNeonText(ctx, '+57', cx, cy - th / 2, th, COLORS.cash, { align: 'center', tracking: 0.1, weight: 0.11, glow: 1.4 });
 }
 
 /**

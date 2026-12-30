@@ -13,20 +13,25 @@ burns out after 9 + its number seconds.
 
 **The cash-in 0.** A cyan 0 orb is due 6 seconds in (0:54 on the clock), then every 10 seconds and one last time
 at 0:06. Until 0:06 it only appears once at least 5 walls are up, so the room always fills first; the last one
-needs only 2, so there is a last chance to cash in, but walls you grab after it ride out to the buzzer
-(none appears in the final 1.5 seconds). Grab it and every wall
+needs only 2, so there is a last chance to cash in (none appears in the final 1.5 seconds). Grab it and every wall
 in the room shatters and pays its value × the multiplier, plus a pile bonus of 5 × the multiplier for every wall
 beyond the third, so the more walls you dare to let pile up, the bigger the cash-in.
 
+**The buzzer.** Walls still standing at 0:00 are not lost: at TIME UP the buzzer shatters them and pays each
+one's value × the multiplier (BUZZER +N in the room), but with no pile bonus, so a 0 still pays more. Those
+points count toward OVERFLOW on the end screen. If you are CRUSHED, the walls pay nothing.
+
 Every 20 seconds the phase goes up: WARM ×1, HOT ×2, OVERFLOW ×3, with bigger numbers and faster, keener walls.
-A wall keeps the colour of the phase it was born in (amber, orange, red-pink), so you can see the room heat up.
-The run ends at 0:00 (TIME UP) or when your shields run out (CRUSHED). The end screen shows the points you made
-in each phase as three bars. Press Space to run it again.
+A wall keeps the colour of the phase it was born in (yellow, orange, red-pink), so you can see the room heat up.
+The run ends at 0:00 (TIME UP) or when your shields run out (CRUSHED). The room then freezes for a second
+while it breaks apart under a big TIME UP or CRUSHED, before the end screen shows the points you made in each
+phase as three bars. Press Space to run it again (taps in the first 0.6 s of the end screen are ignored, so a key
+still held from play cannot skip it).
 
 - Controls: arrow keys or WASD to move, Space / Enter / click to start and restart, P or Esc to pause (P, Esc, Space, Enter or a click resumes).
 - Everything is drawn on a 2D canvas with a hand-made single-stroke neon tube font (`game/src/neonFont.js`).
   The same glyph strokes are the numerals' collision shape. There are no images, fonts or network requests.
-- Colour, in play: amber/orange/red-pink = walls (danger) by the phase they were born in (the OVERFLOW name takes
+- Colour, in play: yellow/orange/red-pink = walls (danger) by the phase they were born in (the OVERFLOW name takes
   the last phase's red-pink), lime = you and your shields (a star spark in a ring; the shields are crests), ice
   white = orbs not taken yet, the +N points they pay and every score, cyan = the cash-in 0, grey = a lost shield
   (cracked crest), hurt red = the hit flash and the last 10 seconds on the clock.
@@ -35,7 +40,7 @@ in each phase as three bars. Press Space to run it again.
 
 ```sh
 node serve.ts            # then open http://localhost:8080
-node tools/take-screenshots.mjs   # re-render screenshots/ with headless Chrome (seeds 3, 16, 16)
+node tools/take-screenshots.mjs   # re-render screenshots/ with headless Chrome (seeds 3, 14, 16)
 mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts   # build the dossier
 ```
 

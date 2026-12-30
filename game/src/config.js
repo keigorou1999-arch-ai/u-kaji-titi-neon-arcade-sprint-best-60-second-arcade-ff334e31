@@ -41,16 +41,21 @@ export const STEP = 1 / 60;
 export const COLORS = {
   ink: '#0B0912', // background
   inkLift: '#17121F', // arena floor / panels
-  score: '#FF5A1F', // ORANGE: the OVERFLOW name and final score; walls take phaseHeat, the HUD score is ice white
+  score: '#FF5A1F', // ORANGE (= HOT heat): "it hunts you" warnings, the pursuit arrow, a shield-hit shatter, the
+  // faint ledger margins and the fallback heat. The OVERFLOW name wears phaseHeat[2]; every score number (HUD, popups, final) is ice white.
   points: '#EAF6FF', // ICE WHITE: "+N" popups, the points an orb just paid (never a wall colour)
-  scoreCore: '#FFD2B0', // the hot inner core of an orange tube
+  scoreCore: '#FFD2B0', // unused: neonFont tints each tube's core toward white from its own colour
   player: '#B8FF3D', // LIME: you, and your shields
   loot: '#EAF6FF', // ICE WHITE: orbs not taken yet
-  hurt: '#FF2E55', // hit flash only
+  hurt: '#FF2E55', // DANGER RED: the hit flash, the last-seconds clock, CRUSHED, its time and the HITS stat
   dim: '#6E6580', // labels and unlit tubes
   cash: '#3DE8FF', // CYAN: the cash-in 0 orb and its blast
-  /** A wall keeps the heat of the phase it was born in: WARM amber, HOT orange, OVERFLOW red-pink. */
-  phaseHeat: ['#FFB23D', '#FF5A1F', '#FF2D6F'],
+  /**
+   * A wall keeps the heat of the phase it was born in: WARM yellow, HOT orange, OVERFLOW red-pink.
+   * Three hues far apart (about 48, 16 and 342 degrees) so they still differ in a 382 px thumbnail;
+   * the yellow stays warmer than the lime player (#B8FF3D, about 83 degrees).
+   */
+  phaseHeat: ['#FFD84A', '#FF5A1F', '#FF2D6F'],
 };
 
 /**

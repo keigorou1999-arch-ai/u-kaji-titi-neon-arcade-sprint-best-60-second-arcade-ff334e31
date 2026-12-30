@@ -2,7 +2,7 @@
 // lime spark (you) and the HUD (score, clock, phase bar, shields). Backdrop is a ledger floor.
 // Renderers only read the run state; animation follows state.time and object ages, so a paused or
 // staged frame is deterministic. Colour meanings: lime = you, ice white = numbered orbs, cyan = the cash-in 0,
-// amber / orange / red-pink = numeral walls born in WARM / HOT / OVERFLOW.
+// yellow / orange / red-pink = numeral walls born in WARM / HOT / OVERFLOW.
 
 import { ARENA, CASH, COLORS, ORB, PHASES, PLAYER, RUN_SECONDS, NUMERAL, SHIELDS } from './config.js';
 import { drawNeonText, drawGlyphAt, glyphStrokes, glyphWidth, measureNeonText } from './neonFont.js';
@@ -11,16 +11,44 @@ import { drawNeonText, drawGlyphAt, glyphStrokes, glyphWidth, measureNeonText } 
 // Playfield
 
 /** Everything inside the arena: walls, orbs, effects, then the player on top. */
-export function drawPlayfield(ctx, state, now) {
+export function drawPlayfield(ctx, state, now, ending = null) {
   if (!state) return;
   const t = animTime(state, now);
   drawNumeralWalls(ctx, state, t);
   drawOrbs(ctx, state, t);
   drawEffects(ctx, state, false);
   drawPlayer(ctx, state, t);
+  // The closing beat: the verdict card goes over the frozen room but under the +N / BUZZER popups.
+  if (ending != null) drawEndingCard(ctx, state, ending);
   // Score popups (+N, CASH IN +90) go over the player so they are never hidden under it.
   drawEffects(ctx, state, true);
 }
+
+/**
+ * The second between the end of a run and the result screen (k = 0..1 through it): the arena dims a
+ * little and TIME UP (lime) or CRUSHED (hurt red) lands big in the middle, settling from 1.3x to 1x,
+ * in the same colours the result screen uses for its verdict.
+ */
+function drawEndingCard(ctx, state, k) {
+  const crushed = state.endReason === 'crushed';
+  const text = crushed ? 'CRUSHED' : 'TIME UP';
+  const color = crushed ? COLORS.hurt : COLORS.player;
+  const inK = clamp01(k / 0.22);
+  const ease = 1 - (1 - inK) * (1 - inK) * (1 - inK);
+  const cy = ARENA.top + ARENA_H * 0.42;
+  ctx.save();
+  ctx.fillStyle = withRgbaAlpha(COLORS.ink, 0.42 * ease);
+  ctx.fillRect(ARENA.left, ARENA.top, ARENA_W, ARENA_H);
+  // A dark band behind the word so it reads over whatever walls or shards sit under it.
+  ctx.fillStyle = withRgbaAlpha(COLORS.ink, 0.6 * ease);
+  ctx.fillRect(ARENA.left, cy - ENDING_H * 0.85, ARENA_W, ENDING_H * 1.7);
+  ctx.restore();
+  const opts = { align: 'center', tracking: 0.2, glow: 1.3, alpha: ease };
+  const fit = Math.min(1, (ARENA_W - 80) / measureNeonText(text, ENDING_H, opts));
+  const size = ENDING_H * fit * (1.3 - 0.3 * ease);
+  drawNeonText(ctx, text, (ARENA.left + ARENA.right) / 2, cy - size / 2, size, color, opts);
+}
+const ENDING_H = 150;
 
 // ---------------------------------------------------------------------------------------------
 // HUD (band y 0..92)
@@ -329,11 +357,33 @@ function drawEffects(ctx, state, popups) {
   const list = state.effects || [];
   for (const e of list) {
     if ((e.kind === 'popup') !== popups) continue;
-    const k = clamp01(e.age / (e.life || 1));
+    // hold: the effect stays at full strength for that many seconds, then fades over the rest of its life
+    const hold = e.hold > 0 ? Math.min(e.hold, (e.life || 1) * 0.9) : 0;
+    const k = clamp01((e.age - hold) / ((e.life || 1) - hold));
     const a = 1 - k;
     const color = e.color || COLORS.points;
     if (e.kind === 'burst') {
       drawBurst(ctx, e, k);
+    } else if (e.kind === 'shard' && e.lite) {
+      // Cash-in / buzzer shards: no shadowBlur (a full room breaks at once), the glow is faked by a
+      // wide faint stroke under a thin bright one.
+      const sp = Math.hypot(e.vx || 0, e.vy || 0) || 1;
+      const len = 12 + 10 * a;
+      const x2 = e.x - ((e.vx || 0) / sp) * len;
+      const y2 = e.y - ((e.vy || 0) / sp) * len;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = a * 0.3;
+      ctx.lineWidth = 11;
+      ctx.beginPath();
+      ctx.moveTo(e.x, e.y);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.globalAlpha = a;
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+      ctx.restore();
     } else if (e.kind === 'shard') {
       ctx.save();
       ctx.globalAlpha = a;
@@ -363,11 +413,24 @@ function drawEffects(ctx, state, popups) {
     } else if (e.kind === 'popup') {
       const size = e.size || 34;
       const rise = e.vy ? 0 : e.age * 60; // rules may already move it
-      drawNeonText(ctx, e.text || '', e.x, e.y - size / 2 - rise, size, color, {
-        align: 'center',
-        alpha: a,
-        weight: 0.13,
-      });
+      const top = e.y - size / 2 - rise;
+      const textOpts = { align: 'center', alpha: a, weight: 0.13 };
+      if (e.plate) {
+        // A dark plate under the line (BUZZER +N), so the wall +N popups under it never cross it.
+        const w = measureNeonText(e.text || '', size, textOpts) + 56;
+        ctx.save();
+        ctx.globalAlpha = 0.95 * a;
+        ctx.fillStyle = COLORS.ink;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(e.x - w / 2, top - 16, w, size + 32, 14);
+        ctx.fill();
+        ctx.globalAlpha = 0.35 * a;
+        ctx.stroke();
+        ctx.restore();
+      }
+      drawNeonText(ctx, e.text || '', e.x, top, size, color, textOpts);
     }
   }
 }
@@ -667,7 +730,7 @@ function phaseIndex(p) {
   return i < 0 ? 0 : i >= PHASES.length ? PHASES.length - 1 : i;
 }
 
-/** Heat colour of a phase: WARM amber, HOT orange, OVERFLOW red-pink (falls back to orange). */
+/** Heat colour of a phase: WARM yellow, HOT orange, OVERFLOW red-pink (falls back to orange). */
 function heatColor(p) {
   const heat = COLORS.phaseHeat;
   return (heat && heat[phaseIndex(p)]) || COLORS.score;

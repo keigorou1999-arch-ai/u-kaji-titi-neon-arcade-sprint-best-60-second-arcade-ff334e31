@@ -1,17 +1,25 @@
 // Rules of one 60 s run: a grabbed orb pays value x phase and is reborn as a giant numeral wall that
-// steers toward you; touch one = lose a shield; the 0 cashes all walls in. TIME UP or CRUSHED ends it.
+// steers toward you; touch one = lose a shield; the 0 cashes all walls in. TIME UP or CRUSHED ends it,
+// and at TIME UP the buzzer pays (value x multiplier, no pile bonus) for the walls still standing.
 // Pure simulation: no drawing, no Math.random, no clock.
 
 import { ARENA, RUN_SECONDS, COLORS, PHASES, PLAYER, ORB, CASH, NUMERAL, SHIELDS } from './config.js';
 import { GLYPH_ASPECT, glyphStrokes, measureNeonText } from './neonFont.js';
 
-export const EVENT_GRAB = 1; // grab n: +n x mult + combo, then n hunts you as a wall
+export const EVENT_GRAB = 1; // grab n: +n x mult, n hunts you as an 80+22n px wall; 3 shields
 export const EVENT_HIT = 2;
 export const EVENT_OVER = 4;
 export const EVENT_PHASE = 8;
 export const EVENT_EXPIRE = 16;
 /** The cyan 0 was grabbed: every wall on the field was cashed in. */
 export const EVENT_CASH = 32;
+/** TIME UP with walls still up: the buzzer shattered them and paid value x multiplier (no pile bonus). */
+export const EVENT_BUZZER = 64;
+
+/** After TIME UP / CRUSHED the frozen room stays on screen this long (s) before the result screen. */
+export const ENDING_SECONDS = 1.0;
+/** The result screen ignores Space / Enter / click for this long (s), so a late tap cannot skip it. */
+export const RESULT_INPUT_LOCK = 0.6;
 
 const ORB_MARGIN = 16; // extra gap between an orb and the arena wall
 const ORB_PLAYER_MIN = 120; // orbs never spawn this close to the player
@@ -21,6 +29,12 @@ const BANNER_SIZE = 52; // the CASH IN +N banner's letter height (px)
 const BANNER_RISE = 30; // px/s the banner floats up
 const BANNER_LIFE = 1.3;
 const BANNER_GAP = 70; // banner baseline sits this far above (or below) the player
+// A cash-in or buzzer wall still draws CASH_SHARD_DRAWS shard slots from the run's random (so seeded
+// runs replay exactly as before) but keeps only CASH_SHARDS of them: a full room was ~180 shards in one frame.
+const CASH_SHARD_DRAWS = 18;
+const CASH_SHARDS = 8;
+const BUZZER_BANNER_LIFE = 1.6; // outlives the ENDING_SECONDS pause, so it is still bright at the cut
+const BUZZER_BANNER_Y = 0.66; // centre of the BUZZER +N line, as a fraction down the arena (below TIME UP)
 
 // ---------------------------------------------------------------- geometry
 
@@ -146,7 +160,10 @@ function freshState() {
     orbs: [],
     numerals: [],
     effects: [],
-    stats: { grabbed: 0, biggest: 0, peakNumerals: 0, hits: 0, pointsFromNines: 0, cashed: 0, cashPoints: 0, phaseScore: PHASES.map(() => 0) },
+    stats: {
+      grabbed: 0, biggest: 0, peakNumerals: 0, hits: 0, pointsFromNines: 0, cashed: 0, cashPoints: 0,
+      buzzerWalls: 0, buzzerPoints: 0, phaseScore: PHASES.map(() => 0),
+    },
     over: false,
     endReason: null,
     hitFlash: 0,
@@ -184,6 +201,7 @@ export function createRun(random) {
       return state;
     },
     step,
+    settle,
   };
 
   // ------------------------------------------------ orbs
@@ -425,11 +443,17 @@ export function createRun(random) {
     return n;
   }
 
-  function shatter(n, color, count) {
+  /**
+   * Burst a wall into count shards along its tubes. keep < count still draws all count shards' random
+   * numbers but only adds keep of them (spread evenly), marked lite: the renderer draws those without
+   * shadowBlur (a wide faint stroke under a thin bright one), so a whole-room shatter stays cheap.
+   */
+  function shatter(n, color, count, keep = count) {
     const segs = numeralSegments(n);
     if (segs.length === 0) return;
     const cx = n.x + n.width / 2;
     const cy = n.y + n.height / 2;
+    const lite = keep < count;
     for (let i = 0; i < count; i++) {
       const s = segs[i % segs.length];
       const t = rng.next();
@@ -442,17 +466,21 @@ export function createRun(random) {
       const jitter = rng.range(-0.6, 0.6);
       dx /= len;
       dy /= len;
-      state.effects.push({
+      const life = rng.range(0.45, 0.9);
+      if (lite && (i * keep) % count >= keep) continue; // dropped, but its random draws are spent
+      const shard = {
         kind: 'shard',
         x,
         y,
         vx: (dx + -dy * jitter) * sp + n.vx * 0.5,
         vy: (dy + dx * jitter) * sp + n.vy * 0.5,
         age: 0,
-        life: rng.range(0.45, 0.9),
+        life,
         color,
         text: '',
-      });
+      };
+      if (lite) shard.lite = true;
+      state.effects.push(shard);
     }
   }
 
@@ -464,15 +492,21 @@ export function createRun(random) {
    * Grabbing the cyan 0: every wall shatters and pays value x multiplier, and every wall beyond
    * CASH.pileFrom adds CASH.pileBonus x multiplier (letting the room fill pays). Returns the total.
    */
-  function cashIn() {
-    const p = state.player;
+  /** Shatter every wall in shardColor with a +N popup (popupColor) on each; returns the sum of value x mult. */
+  function shatterAllWalls(shardColor, popupColor) {
     let total = 0;
     for (const n of state.numerals) {
       const pts = n.value * state.multiplier;
       total += pts;
-      shatter(n, COLORS.cash, 18);
-      addEffect('popup', n.x + n.width / 2, n.y + n.height / 2, 0, -40, 0.9, COLORS.cash, '+' + pts);
+      shatter(n, shardColor, CASH_SHARD_DRAWS, CASH_SHARDS);
+      addEffect('popup', n.x + n.width / 2, n.y + n.height / 2, 0, -40, 0.9, popupColor, '+' + pts);
     }
+    return total;
+  }
+
+  function cashIn() {
+    const p = state.player;
+    let total = shatterAllWalls(COLORS.cash, COLORS.cash);
     total += Math.max(0, state.numerals.length - CASH.pileFrom) * CASH.pileBonus * state.multiplier;
     state.stats.cashed += state.numerals.length;
     state.stats.cashPoints += total;
@@ -481,6 +515,38 @@ export function createRun(random) {
     addEffect('burst', p.x, p.y, 0, 0, 0.7, COLORS.cash);
     const text = `CASH IN +${total}`;
     state.effects.push({ kind: 'popup', ...bannerSpot(text), vx: 0, vy: -BANNER_RISE, age: 0, life: BANNER_LIFE, color: COLORS.cash, text, size: BANNER_SIZE });
+    return total;
+  }
+
+  /**
+   * The buzzer at TIME UP: walls still standing shatter like a cash-in and pay value x multiplier,
+   * but with no pile bonus (a little less than a 0 would have paid). An ice-white BUZZER +N line sits
+   * in the arena under where the TIME UP card is drawn. Returns the total (0 with no walls up).
+   */
+  function buzzer() {
+    if (state.numerals.length === 0) return 0;
+    const total = shatterAllWalls(COLORS.points, COLORS.points);
+    state.stats.buzzerWalls += state.numerals.length;
+    state.stats.buzzerPoints += total;
+    state.numerals.length = 0;
+    state.score += total;
+    const p = state.player;
+    addEffect('burst', p.x, p.y, 0, 0, 0.7, COLORS.points);
+    const text = `BUZZER +${total}`;
+    state.effects.push({
+      kind: 'popup',
+      x: (ARENA.left + ARENA.right) / 2,
+      y: ARENA.top + (ARENA.bottom - ARENA.top) * BUZZER_BANNER_Y + BANNER_SIZE / 2,
+      vx: 0,
+      vy: -8,
+      age: 0,
+      life: BUZZER_BANNER_LIFE,
+      color: COLORS.points,
+      text,
+      size: BANNER_SIZE,
+      hold: ENDING_SECONDS - 0.1, // full brightness through the closing beat, then it fades
+      plate: true, // drawn on a dark plate so the walls' own +N popups never cross it
+    });
     return total;
   }
 
@@ -718,6 +784,39 @@ export function createRun(random) {
     }
 
     // effects
+    stepEffects(dt);
+
+    // TIME UP with shields left: the buzzer pays the walls still up (CRUSHED pays nothing)
+    const crushed = state.shields <= 0;
+    const timeUp = !crushed && state.time >= RUN_SECONDS;
+    if (timeUp && buzzer() > 0) events |= EVENT_BUZZER;
+
+    // points this step count toward the phase they were earned in (cash-ins and the buzzer included)
+    state.stats.phaseScore[state.phase] += state.score - scoreBefore;
+
+    // end of run
+    if (crushed) {
+      state.over = true;
+      state.endReason = 'crushed';
+      events |= EVENT_OVER;
+    } else if (timeUp) {
+      state.over = true;
+      state.endReason = 'time';
+      events |= EVENT_OVER;
+    }
+    return events;
+  }
+
+  /**
+   * After the run is over: only the effects (shards, +N popups, bursts) and the hit flash keep
+   * playing, so the closing beat shows the room frozen while it breaks apart. No score changes.
+   */
+  function settle(dt) {
+    if (state.hitFlash > 0) state.hitFlash = Math.max(0, state.hitFlash - dt);
+    stepEffects(dt);
+  }
+
+  function stepEffects(dt) {
     for (let i = state.effects.length - 1; i >= 0; i--) {
       const e = state.effects[i];
       e.age += dt;
@@ -732,23 +831,35 @@ export function createRun(random) {
         e.vy *= 1 - Math.min(1, 2.2 * dt);
       }
     }
-
-    // points this step count toward the phase they were earned in (cash-ins included)
-    state.stats.phaseScore[state.phase] += state.score - scoreBefore;
-
-    // end of run
-    if (state.shields <= 0) {
-      state.over = true;
-      state.endReason = 'crushed';
-      events |= EVENT_OVER;
-    } else if (state.time >= RUN_SECONDS) {
-      state.over = true;
-      state.endReason = 'time';
-      events |= EVENT_OVER;
-    }
-    return events;
   }
 
   run.reset();
   return run;
+}
+
+// Seeded generator (mulberry32): ?seed=N replays the same 60 s run, orbs and screenshots exactly.
+
+export function createRandom(seed) {
+  let s = seed >>> 0;
+  function next() {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  return {
+    next,
+    /** A float in [a, b). */
+    range(a, b) {
+      return a + (b - a) * next();
+    },
+    /** An integer in [a, b], both ends included. */
+    int(a, b) {
+      return a + Math.floor((b - a + 1) * next());
+    },
+    pick(list) {
+      return list[Math.floor(list.length * next())];
+    },
+  };
 }

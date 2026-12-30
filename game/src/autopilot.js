@@ -9,7 +9,7 @@ import { ORB_DRAW_SCALE, CASH_TICK_OUT } from './drawPlay.js';
 const CASH_IN_MIN_WALLS = 5; // demo bot: let 5 walls hunt you, then grab the 0
 /** Below CASH_IN_MIN_WALLS the bot still takes a cash orb this close (px), since it costs nothing. */
 const CASH_GRAB_ANYWAY_DIST = 90;
-/** With this little time left the bot cashes in any 2+ walls: nothing later will pay them. */
+/** With this little time left the bot cashes in any 2+ walls: the buzzer would pay them without the pile bonus. */
 const CASH_LATE_SECONDS = 6;
 /** The bot keeps this far (px) off the arena edge when it can, at EDGE_PENALTY score per px inside. */
 const EDGE_ZONE = 50;
