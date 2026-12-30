@@ -1,11 +1,11 @@
-// OVERFLOW: the in-run picture. Backdrop (ledger floor), playfield (numeral walls, orbs, effects,
-// player last so it is always on top) and the HUD band above the arena. Renderers only read the run
-// state. Animation is driven by state.time / per-object ages so a paused or staged frame is
-// deterministic. Colour meanings: lime = you, ice white = numbered orbs, cyan = the cash-in 0,
+// In-run picture: hunting numeral walls in their phase heat, solid numbered orbs, the cyan 0, the
+// lime spark (you) and the HUD (score, clock, phase bar, shields). Backdrop is a ledger floor.
+// Renderers only read the run state; animation follows state.time and object ages, so a paused or
+// staged frame is deterministic. Colour meanings: lime = you, ice white = numbered orbs, cyan = the cash-in 0,
 // amber / orange / red-pink = numeral walls born in WARM / HOT / OVERFLOW.
 
-import { ARENA, COLORS, PHASES, RUN_SECONDS, NUMERAL, SHIELDS } from './config.js';
-import { drawNeonText, drawGlyphAt } from './neonFont.js';
+import { ARENA, CASH, COLORS, ORB, PHASES, PLAYER, RUN_SECONDS, NUMERAL, SHIELDS } from './config.js';
+import { drawNeonText, drawGlyphAt, glyphStrokes, glyphWidth, measureNeonText } from './neonFont.js';
 
 // ---------------------------------------------------------------------------------------------
 // Playfield
@@ -16,75 +16,75 @@ export function drawPlayfield(ctx, state, now) {
   const t = animTime(state, now);
   drawNumeralWalls(ctx, state, t);
   drawOrbs(ctx, state, t);
-  drawEffects(ctx, state);
+  drawEffects(ctx, state, false);
   drawPlayer(ctx, state, t);
+  // Score popups (+N, CASH IN +90) go over the player so they are never hidden under it.
+  drawEffects(ctx, state, true);
 }
 
 // ---------------------------------------------------------------------------------------------
 // HUD (band y 0..92)
 
-/** Score (left), clock + difficulty + phase bar (centre), shields + combo (right). */
+/** Score + combo (left), clock + difficulty + phase bar (centre), shields (right). */
 export function drawHud(ctx, state, now) {
   if (!state) return;
   const phase = phaseIndex(state.phase);
 
-  // Left: score.
-  drawNeonText(ctx, 'SCORE', 40, 6, 24, COLORS.loot, { glow: 0, core: false, weight: 0.15, alpha: 0.72 });
-  drawNeonText(ctx, String(state.score | 0), 40, 36, 50, COLORS.score, { weight: 0.16, tracking: 0.16 });
+  // Left: score. No label: the big orange number in the corner is the score (orange = points).
+  const scoreW = drawNeonText(ctx, String(state.score | 0), 36, 10, 66, COLORS.score, {
+    weight: 0.17,
+    tracking: 0.14,
+  });
+  // Combo sits right after the score (the clock and phase word fill the middle, shields the right).
+  if (state.combo > 1) {
+    const label = `COMBO ${state.combo}`;
+    const size = 32;
+    const cx = Math.min(36 + scoreW + 26, 420 - measureNeonText(label, size, { tracking: 0.16 }));
+    drawNeonText(ctx, label, cx, 26, size, COLORS.loot, { weight: 0.15, tracking: 0.16, glow: 0.8 });
+  }
 
   // Centre: time left.
   const left = Math.max(0, state.timeLeft != null ? state.timeLeft : RUN_SECONDS - (state.time || 0));
   const urgent = left < 10 && !state.over;
   let tAlpha = 1;
   if (urgent) tAlpha = 0.6 + 0.4 * (0.5 + 0.5 * Math.cos(left * TAU));
-  drawNeonText(ctx, formatTime(left), 520, 12, 44, urgent ? COLORS.hurt : COLORS.loot, {
+  drawNeonText(ctx, formatTime(left), 520, 6, 50, urgent ? COLORS.hurt : COLORS.loot, {
     align: 'center',
     alpha: tAlpha,
-    weight: 0.16,
+    weight: 0.17,
     tracking: 0.16,
   });
 
   // The difficulty, said in one big word beside the clock, in that phase's heat colour.
   const ph = PHASES[phase] || PHASES[0];
-  drawNeonText(ctx, `${ph.name} x${ph.mult}`, 606, 18, 32, heatColor(phase), {
+  drawNeonText(ctx, `${ph.name} x${ph.mult}`, 612, 12, 38, heatColor(phase), {
     align: 'left',
-    weight: 0.15,
-    tracking: 0.18,
+    weight: 0.16,
+    tracking: 0.16,
     glow: 1,
   });
 
   drawPhaseBar(ctx, state, phase);
 
-  // Right: shields as big lime diamonds (lost ones unlit), combo to their left.
+  // Right: shields as big lime diamonds (lost ones unlit).
+  // No label: lime diamonds are the same shape and colour as you, so they read as your lives.
   const right = 1240;
-  drawNeonText(ctx, 'SHIELDS', right, 6, 24, COLORS.loot, {
-    align: 'right',
-    glow: 0,
-    core: false,
-    weight: 0.15,
-    alpha: 0.72,
-  });
+  const pipR = 28;
+  const pipGap = 56;
   const total = Math.max(1, SHIELDS | 0 || 3);
   const shields = state.shields | 0;
   for (let i = 0; i < total; i++) {
-    const px = right - 18 - (total - 1 - i) * 46;
-    drawPip(ctx, px, 62, 20, i < shields);
-  }
-  if (state.combo > 1) {
-    drawNeonText(ctx, `COMBO ${state.combo}`, right - 28 - total * 46, 46, 28, COLORS.loot, {
-      align: 'right',
-      weight: 0.15,
-      glow: 0.8,
-    });
+    const px = right - pipR * 0.8 - (total - 1 - i) * pipGap;
+    drawPip(ctx, px, 44, pipR, i < shields);
   }
 }
 
 /** Three segments, one per phase, each in its own heat colour; the live one is lit and filling. */
 function drawPhaseBar(ctx, state, phase) {
-  const barX = 430;
-  const barW = 420;
-  const barY = 70;
-  const barH = 12;
+  const barX = 400;
+  const barW = 480;
+  const barY = 68;
+  const barH = 14;
   const seg = barW / PHASES.length;
   const frac = clamp01((state.time || 0) / RUN_SECONDS);
   const fx = barX + frac * barW;
@@ -96,8 +96,9 @@ function drawPhaseBar(ctx, state, phase) {
     const lit = i === phase;
     // Track: every segment shows its heat, dimly, so the escalation reads before you get there.
     // Spent and future segments stay dim; only the live one is bright, outlined and filling.
+    // Spent segments stay full so the bar reads as "how far through the run".
     ctx.fillStyle = color;
-    ctx.globalAlpha = lit ? 0.4 : 0.32;
+    ctx.globalAlpha = lit ? 0.4 : i < phase ? 0.8 : 0.3;
     ctx.fillRect(x0, barY, x1 - x0, barH);
     if (lit) {
       ctx.globalAlpha = 1;
@@ -105,8 +106,8 @@ function drawPhaseBar(ctx, state, phase) {
       ctx.shadowBlur = 12;
       if (fx > x0) ctx.fillRect(x0, barY, Math.min(fx, x1) - x0, barH);
       ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x0 - 1, barY - 1, x1 - x0 + 2, barH + 2);
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x0 - 1.5, barY - 1.5, x1 - x0 + 3, barH + 3);
       ctx.shadowBlur = 0;
     }
   }
@@ -160,36 +161,78 @@ function drawOrbs(ctx, state, t) {
   }
 }
 
-/** Ice-white ring with its value inside. */
+/**
+ * A solid ice-white disc with its value in dark ink, filling the disc. Walls are hollow glowing
+ * tubes; orbs are the only filled light discs, so the two read apart even when shrunk.
+ */
 function drawLootOrb(ctx, o, t) {
   const grow = clamp01(o.age / 0.2);
-  const r = o.r * (0.6 + 0.4 * grow) * (1 + 0.05 * Math.sin(t * 5 + (o.id || 0)));
-  ctx.save();
-  ctx.fillStyle = withRgbaAlpha(COLORS.loot, 0.08);
-  ctx.beginPath();
-  ctx.arc(o.x, o.y, r, 0, TAU);
-  ctx.fill();
-  ctx.strokeStyle = COLORS.loot;
-  ctx.shadowColor = COLORS.loot;
-  ctx.shadowBlur = 14;
-  ctx.lineWidth = 3.5;
-  ctx.stroke();
-  ctx.restore();
-  const th = r * 0.95;
-  drawNeonText(ctx, String(o.value), o.x, o.y - th / 2, th, COLORS.loot, {
-    align: 'center',
-    weight: 0.16,
-    glow: 0.6,
-    tracking: 0,
-  });
+  const base = o.r || ORB.r;
+  const r = base * (0.6 + 0.4 * grow) * (1 + 0.04 * Math.sin(t * 5 + (o.id || 0)));
+  drawSolidDisc(ctx, o.x, o.y, r, COLORS.loot, 0.22);
+  drawInkText(ctx, String(o.value), o.x, o.y, r * 1.3, COLORS.ink, 0.2);
 }
 
-/** The cash-in 0: cyan, double ring, slow breathing pulse, rotating tick marks around it. */
+/** Plain solid strokes of the neon glyphs (no halo), centred on (cx, cy): dark print on a light disc. */
+export function drawInkText(ctx, text, cx, cy, h, color, weight) {
+  const chars = [...text];
+  const tracking = 0.08;
+  let w = 0;
+  for (const ch of chars) w += glyphWidth(ch);
+  w = (w + tracking * Math.max(0, chars.length - 1)) * h;
+  let x = cx - w / 2;
+  const y = cy - h / 2;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = h * weight;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (const ch of chars) {
+    for (const pl of glyphStrokes(ch)) {
+      for (let k = 0; k < pl.length; k++) {
+        const px = x + pl[k][0] * h;
+        const py = y + pl[k][1] * h;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+    }
+    x += (glyphWidth(ch) + tracking) * h;
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Filled disc with a soft outer glow and a thin dark rim so it stands off whatever is behind. */
+export function drawSolidDisc(ctx, x, y, r, color, bloom) {
+  ctx.save();
+  const g = ctx.createRadialGradient(x, y, r * 0.8, x, y, r * 1.7);
+  g.addColorStop(0, withRgbaAlpha(color, bloom));
+  g.addColorStop(1, withRgbaAlpha(color, 0));
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(x, y, r * 1.7, 0, TAU);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, TAU);
+  ctx.fillStyle = color;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 14;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = COLORS.ink;
+  ctx.globalAlpha = 0.85;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** The cash-in 0: a solid cyan disc with a dark 0, slow breathing pulse, rotating tick marks. */
 function drawCashOrb(ctx, o, t) {
-  const c = COLORS.cash || '#3DE8FF';
+  const c = COLORS.cash;
   const grow = clamp01(o.age / 0.3);
   const pulse = 0.5 + 0.5 * Math.sin(t * 2.6 + (o.id || 0));
-  const r = (o.r || 34) * (0.6 + 0.4 * grow) * (1 + 0.06 * pulse);
+  const r = (o.r || CASH.r) * (0.6 + 0.4 * grow) * (1 + 0.06 * pulse);
   ctx.save();
   // Soft cyan bloom behind it so it pops from across the room.
   const g = ctx.createRadialGradient(o.x, o.y, r * 0.3, o.x, o.y, r * 2.1);
@@ -199,25 +242,12 @@ function drawCashOrb(ctx, o, t) {
   ctx.beginPath();
   ctx.arc(o.x, o.y, r * 2.1, 0, TAU);
   ctx.fill();
-  // Dark disc so the 0 reads over walls.
-  ctx.fillStyle = withRgbaAlpha(COLORS.ink, 0.7);
-  ctx.beginPath();
-  ctx.arc(o.x, o.y, r, 0, TAU);
-  ctx.fill();
-  // Double ring.
+  ctx.restore();
+  drawSolidDisc(ctx, o.x, o.y, r, c, 0);
+  ctx.save();
+  // Rotating tick marks just outside the disc.
   ctx.strokeStyle = c;
   ctx.shadowColor = c;
-  ctx.shadowBlur = 16 + 10 * pulse;
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.arc(o.x, o.y, r, 0, TAU);
-  ctx.stroke();
-  ctx.lineWidth = 2.5;
-  ctx.globalAlpha = 0.85;
-  ctx.beginPath();
-  ctx.arc(o.x, o.y, r * 0.8, 0, TAU);
-  ctx.stroke();
-  // Rotating tick marks just outside the outer ring.
   ctx.globalAlpha = 0.9;
   ctx.lineWidth = 4;
   ctx.lineCap = 'round';
@@ -234,21 +264,17 @@ function drawCashOrb(ctx, o, t) {
   }
   ctx.stroke();
   ctx.restore();
-  const th = r * 1.2;
-  drawNeonText(ctx, '0', o.x, o.y - th / 2, th, c, {
-    align: 'center',
-    weight: 0.22,
-    glow: 1,
-    tracking: 0,
-  });
+  drawInkText(ctx, '0', o.x, o.y, r * 1.3, COLORS.ink, 0.2);
 }
 
 // ---------------------------------------------------------------------------------------------
 // Effects
 
-function drawEffects(ctx, state) {
+/** popups === false: bursts / shards / rings (under the player); true: text popups only (over it). */
+function drawEffects(ctx, state, popups) {
   const list = state.effects || [];
   for (const e of list) {
+    if ((e.kind === 'popup') !== popups) continue;
     const k = clamp01(e.age / (e.life || 1));
     const a = 1 - k;
     const color = e.color || COLORS.score;
@@ -294,7 +320,7 @@ function drawEffects(ctx, state) {
 
 /** Cash-in blast: a faint cyan wash over the arena and a fat shockwave racing out to ~900 px. */
 function drawBurst(ctx, e, k) {
-  const c = e.color || COLORS.cash || '#3DE8FF';
+  const c = e.color || COLORS.cash;
   const a = 1 - k;
   const ease = 1 - (1 - k) * (1 - k) * (1 - k); // fast out, slow settle
   const R = 30 + 870 * ease;
@@ -326,7 +352,7 @@ function drawBurst(ctx, e, k) {
   // White-hot leading edge.
   ctx.shadowBlur = 0;
   ctx.globalAlpha = 0.8 * a;
-  ctx.strokeStyle = '#E8FDFF';
+  ctx.strokeStyle = COLORS.loot;
   ctx.lineWidth = 2 + 4 * a;
   ctx.beginPath();
   ctx.arc(e.x, e.y, R, 0, TAU);
@@ -340,14 +366,25 @@ function drawBurst(ctx, e, k) {
 function drawPlayer(ctx, state, t) {
   const p = state.player;
   if (!p) return;
-  const r = p.r || 18;
+  const r = p.r || PLAYER.r;
+  // Halo radius = PLAYER.r * 2: rules take an orb when centres are closer than ORB.r + PLAYER.r * 2,
+  // so the orb is taken the moment it touches this ring.
+  const halo = r * 2;
+  // Draw-only clamp so the halo never pokes out of the arena frame (state is not changed).
+  const m = halo + 4;
+  const x = clamp(p.x, ARENA.left + m, ARENA.right - m);
+  const y = clamp(p.y, ARENA.top + m, ARENA.bottom - m);
+  const R = r * 1.75; // diamond half-height, inside the halo
   if (p.invuln > 0 && Math.floor(p.invuln * 12) % 2 === 1) {
     // Blink: still show a faint outline so you never lose yourself.
     ctx.save();
-    ctx.globalAlpha = 0.35;
+    ctx.globalAlpha = 0.45;
     ctx.strokeStyle = COLORS.player;
-    ctx.lineWidth = 2;
-    diamondPath(ctx, p.x, p.y, r * 1.25);
+    ctx.lineWidth = 3;
+    diamondPath(ctx, x, y, R);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y, halo, 0, TAU);
     ctx.stroke();
     ctx.restore();
     return;
@@ -371,31 +408,35 @@ function drawPlayer(ctx, state, t) {
     ctx.globalAlpha = 1;
   }
   // Dark separation disc so the spark stands off the walls behind it.
-  ctx.fillStyle = withRgbaAlpha(COLORS.ink, 0.65);
+  ctx.fillStyle = withRgbaAlpha(COLORS.ink, 0.75);
   ctx.beginPath();
-  ctx.arc(p.x, p.y, r + 22, 0, TAU);
+  ctx.arc(x, y, halo, 0, TAU);
   ctx.fill();
-  // Halo ring.
-  ctx.strokeStyle = COLORS.player;
-  ctx.globalAlpha = 0.6 + 0.15 * Math.sin(t * 6);
-  ctx.lineWidth = 4;
+  ctx.fillStyle = withRgbaAlpha(COLORS.player, 0.16);
+  ctx.fill();
+  // Halo ring (the pickup reach): dark outline under a lime ring.
   ctx.beginPath();
-  ctx.arc(p.x, p.y, r + 22, 0, TAU);
+  ctx.arc(x, y, halo, 0, TAU);
+  ctx.strokeStyle = COLORS.ink;
+  ctx.lineWidth = 8;
+  ctx.stroke();
+  ctx.strokeStyle = COLORS.player;
+  ctx.globalAlpha = 0.75 + 0.2 * Math.sin(t * 6);
+  ctx.lineWidth = 4;
   ctx.stroke();
   ctx.globalAlpha = 1;
-  // The spark: a bold lime diamond with a dark outline and a white-hot core.
-  const R = r * 2.0;
-  diamondPath(ctx, p.x, p.y, R);
+  // The spark: a bright lime diamond with a thick dark outline and a white-hot core.
+  diamondPath(ctx, x, y, R);
+  ctx.strokeStyle = COLORS.ink;
+  ctx.lineWidth = 7;
+  ctx.stroke();
   ctx.shadowColor = COLORS.player;
-  ctx.shadowBlur = 18;
+  ctx.shadowBlur = 20;
   ctx.fillStyle = COLORS.player;
   ctx.fill();
   ctx.shadowBlur = 0;
-  ctx.strokeStyle = COLORS.ink;
-  ctx.lineWidth = 3.5;
-  ctx.stroke();
-  diamondPath(ctx, p.x, p.y, R * 0.36);
-  ctx.fillStyle = '#F4FFE0';
+  diamondPath(ctx, x, y, R * 0.4);
+  ctx.fillStyle = COLORS.loot;
   ctx.fill();
   ctx.restore();
 }
@@ -403,7 +444,11 @@ function drawPlayer(ctx, state, t) {
 // ---------------------------------------------------------------------------------------------
 // Backdrop
 
-export function drawBackdrop(ctx, state, now) {
+/**
+ * opts.frame === false: skip the arena border. opts.frameTop (number): the border's top edge starts
+ * at that y instead of ARENA.top. Omitted: the usual frame.
+ */
+export function drawBackdrop(ctx, state, now, opts = {}) {
   const t = animTime(state, now);
   ctx.save();
   ctx.fillStyle = COLORS.ink;
@@ -445,7 +490,10 @@ export function drawBackdrop(ctx, state, now) {
   ctx.globalAlpha = overflow ? 0.55 + 0.45 * pulse : 0.55;
   ctx.shadowColor = borderColor;
   ctx.shadowBlur = overflow ? 10 + 14 * pulse : 6;
-  ctx.strokeRect(ARENA.left + 0.5, ARENA.top + 0.5, ARENA_W - 1, ARENA_H - 1);
+  if (opts.frame !== false) {
+    const top = Number.isFinite(opts.frameTop) ? opts.frameTop : ARENA.top;
+    ctx.strokeRect(ARENA.left + 0.5, top + 0.5, ARENA_W - 1, ARENA.bottom - top - 1);
+  }
   ctx.shadowBlur = 0;
   ctx.restore();
 
@@ -467,8 +515,12 @@ export function drawBackdrop(ctx, state, now) {
 
 function drawPip(ctx, x, y, r, lit) {
   ctx.save();
+  ctx.lineJoin = 'round';
   diamondPath(ctx, x, y, r);
   if (lit) {
+    ctx.strokeStyle = COLORS.ink;
+    ctx.lineWidth = 4;
+    ctx.stroke();
     ctx.fillStyle = COLORS.player;
     ctx.shadowColor = COLORS.player;
     ctx.shadowBlur = 12;
@@ -476,8 +528,8 @@ function drawPip(ctx, x, y, r, lit) {
     ctx.shadowBlur = 0;
   } else {
     ctx.strokeStyle = COLORS.dim;
-    ctx.globalAlpha = 0.6;
-    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.7;
+    ctx.lineWidth = 3;
     ctx.stroke();
   }
   ctx.restore();
@@ -514,6 +566,10 @@ function heatColor(p) {
 function animTime(state, now) {
   if (state && Number.isFinite(state.time)) return state.time;
   return (now || 0) / 1000;
+}
+
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
 }
 
 function clamp01(v) {

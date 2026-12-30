@@ -1,6 +1,6 @@
-// OVERFLOW neon lettering: a single-stroke "bent glass tube" font, like a hand-bent neon sign.
-// Every glyph is a few polylines in unit space (height 1, y down, x 0..width). Curves are arcs and
-// bezier bends sampled into points, so the same data drives drawing and collision segments.
+// Hand-bent neon tube font. The same strokes draw every word AND are the hit shape of the numeral
+// walls: a 9 hurts exactly where its glowing tube is. Glyphs are polylines in unit space (height 1,
+// y down, x 0..width); curves are arcs and bezier bends sampled into points.
 
 export const GLYPH_ASPECT = 0.62;
 

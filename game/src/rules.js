@@ -1,5 +1,6 @@
-// OVERFLOW rules: one 60-second run. Pure simulation, no drawing, no Math.random, no clock.
-// Every grabbed orb adds points AND births a giant numeral of that value that drifts around the room.
+// Rules of one 60 s run: a grabbed orb pays value x phase and is reborn as a giant numeral wall that
+// steers toward you; touch one = lose a shield; the 0 cashes all walls in. TIME UP or CRUSHED ends it.
+// Pure simulation: no drawing, no Math.random, no clock.
 
 import { ARENA, RUN_SECONDS, COLORS, PHASES, PLAYER, ORB, CASH, NUMERAL, SHIELDS } from './config.js';
 import { GLYPH_ASPECT, glyphStrokes } from './neonFont.js';
@@ -142,7 +143,7 @@ function freshState() {
     orbs: [],
     numerals: [],
     effects: [],
-    stats: { grabbed: 0, biggest: 0, peakNumerals: 0, hits: 0, pointsFromNines: 0, cashed: 0, cashPoints: 0 },
+    stats: { grabbed: 0, biggest: 0, peakNumerals: 0, hits: 0, pointsFromNines: 0, cashed: 0, cashPoints: 0, phaseScore: PHASES.map(() => 0) },
     over: false,
     endReason: null,
     hitFlash: 0,
@@ -156,7 +157,8 @@ export function createRun(random) {
   let spawnTimer = 0;
   let lastGrabTime = -Infinity;
   let nextCashAt = CASH.firstAt;
-  let cashDue = false; // a cash orb is owed (schedule or phase change) but had no clear spot yet
+  let cashDue = false; // a cash orb is owed (schedule or phase change) but had no clear spot or walls yet
+  let finalCashDone = false; // the CASH.finalAt orb has been owed
 
   const run = {
     state,
@@ -172,6 +174,7 @@ export function createRun(random) {
       lastGrabTime = -Infinity;
       nextCashAt = CASH.firstAt;
       cashDue = false;
+      finalCashDone = false;
       run.lastGrabValue = 0;
       spawnOrb();
       spawnOrb();
@@ -251,21 +254,32 @@ export function createRun(random) {
     return true;
   }
 
+  /** Owe a cash orb now; one already on the floor is refreshed to full life instead. */
+  function oweCash() {
+    const existing = cashOrbOnField();
+    if (existing) existing.age = 0;
+    else cashDue = true;
+  }
+
   /**
    * Keep the cash-orb schedule: first at CASH.firstAt, then every CASH.every seconds, plus one at each
-   * phase change (phaseChanged). Only one at a time; a blocked spawn retries on the next step.
+   * phase change (phaseChanged) and a last one at CASH.finalAt for an end-of-run cash-in. Only one at
+   * a time; an owed orb waits until CASH.minWalls walls are up (nothing to cash otherwise) and a
+   * blocked spawn retries on the next step.
    */
   function updateCashSchedule(phaseChanged) {
     if (phaseChanged) {
-      const existing = cashOrbOnField();
-      if (existing) existing.age = 0; // the new phase still gets a full-life cash orb
-      else cashDue = true;
+      oweCash();
       nextCashAt = state.time + CASH.every;
     } else if (state.time >= nextCashAt) {
       if (!cashOrbOnField()) cashDue = true;
       nextCashAt += CASH.every;
     }
-    if (cashDue && !cashOrbOnField() && spawnCashOrb()) cashDue = false;
+    if (!finalCashDone && state.time >= CASH.finalAt) {
+      finalCashDone = true;
+      oweCash();
+    }
+    if (cashDue && !cashOrbOnField() && state.numerals.length >= CASH.minWalls && spawnCashOrb()) cashDue = false;
   }
 
   // ------------------------------------------------ numerals
@@ -308,9 +322,29 @@ export function createRun(random) {
   }
 
   /**
-   * Top-left corner for a new wall near cx,cy that clears the player's path. Searches outward in
-   * rings; if nothing in the room is fully clear, it takes the spot with the most room to spare
-   * rather than dropping the wall on the player.
+   * How much a box at x,y (w x h) would cover other walls' boxes, each grown by NUMERAL.boxGap, as
+   * a fraction of the new box's area summed over walls. 0 means it sits clear of every wall.
+   */
+  function boxCrowding(x, y, w, h) {
+    const g = NUMERAL.boxGap;
+    let covered = 0;
+    for (const n of state.numerals) {
+      const ox = Math.min(x + w, n.x + n.width + g) - Math.max(x, n.x - g);
+      if (ox <= 0) continue;
+      const oy = Math.min(y + h, n.y + n.height + g) - Math.max(y, n.y - g);
+      if (oy <= 0) continue;
+      covered += ox * oy;
+    }
+    return covered / (w * h);
+  }
+
+  /**
+   * Top-left corner for a new wall near cx,cy. Searches outward in rings for a spot that clears the
+   * player's path (fair) and, among those, the one that covers other walls' boxes the least, then the
+   * closest to the grabbed orb. Stops at the first ring that has a fair spot clear of every wall (or
+   * past NUMERAL.spreadReach once any fair spot is known, so a wall is born near its orb). If
+   * nothing in the room is fair, it takes the spot with the most room to spare rather than dropping
+   * the wall on the player.
    */
   function findNumeralSpot(value, height, width, cx, cy) {
     const minX = ARENA.left;
@@ -321,22 +355,29 @@ export function createRun(random) {
     const baseY = cy - height / 2;
     const path = playerPathThroughWarmup();
     const away = awayFromPlayer(cx, cy);
-    let best = { x: clamp(baseX, minX, maxX), y: clamp(baseY, minY, maxY) };
-    let bestSlack = spawnSlack(value, height, best.x, best.y, path);
+    let best = null;
+    let bestKey = null; // [fair ? 1 : 0, -crowding or slack, -radius]
+    const better = (a, b) => (a[0] !== b[0] ? a[0] > b[0] : a[1] !== b[1] ? a[1] > b[1] : a[2] > b[2]);
+    const consider = (x, y, radius) => {
+      const slack = spawnSlack(value, height, x, y, path);
+      const fair = slack >= 0;
+      // crowding is compared in steps of 2% so a nearer spot wins over a hair-less crowded far one
+      const key = fair ? [1, -Math.round(boxCrowding(x, y, width, height) * 50), -radius] : [0, slack, -radius];
+      if (!bestKey || better(key, bestKey)) {
+        bestKey = key;
+        best = { x, y };
+      }
+    };
+    consider(clamp(baseX, minX, maxX), clamp(baseY, minY, maxY), 0);
     const DIRS = 16;
-    for (let radius = 16; bestSlack < 0 && radius <= 900; radius += 16) {
+    for (let radius = 24; radius <= 900; radius += 24) {
+      if (bestKey[0] === 1 && bestKey[1] === 0) break; // fair and clear of every wall
+      if (bestKey[0] === 1 && radius > NUMERAL.spreadReach) break; // fair; don't fling it across the room
       for (let k = 0; k < DIRS; k++) {
         // alternate either side of the away-from-player direction
         const off = k === 0 ? 0 : Math.ceil(k / 2) * (k % 2 ? 1 : -1);
         const a = away + (off * Math.PI * 2) / DIRS;
-        const x = clamp(baseX + Math.cos(a) * radius, minX, maxX);
-        const y = clamp(baseY + Math.sin(a) * radius, minY, maxY);
-        const slack = spawnSlack(value, height, x, y, path);
-        if (slack > bestSlack) {
-          bestSlack = slack;
-          best = { x, y };
-          if (slack >= 0) break;
-        }
+        consider(clamp(baseX + Math.cos(a) * radius, minX, maxX), clamp(baseY + Math.sin(a) * radius, minY, maxY), radius);
       }
     }
     return best;
@@ -429,7 +470,8 @@ export function createRun(random) {
     state.numerals.length = 0;
     state.score += total;
     addEffect('burst', p.x, p.y, 0, 0, 0.7, COLORS.cash);
-    const banner = { kind: 'popup', x: p.x, y: p.y, vx: 0, vy: -30, age: 0, life: 1.3, color: COLORS.cash };
+    // 70 px above the player so the banner never sits under the spark
+    const banner = { kind: 'popup', x: p.x, y: p.y - 70, vx: 0, vy: -30, age: 0, life: 1.3, color: COLORS.cash };
     state.effects.push({ ...banner, text: `CASH IN +${total}`, size: 52 });
     return total;
   }
@@ -439,6 +481,7 @@ export function createRun(random) {
   function step(dt, axis) {
     if (state.over) return 0;
     let events = 0;
+    const scoreBefore = state.score;
 
     // time & phase
     state.time += dt;
@@ -518,22 +561,37 @@ export function createRun(random) {
       n.vx = Math.cos(next) * sp;
       n.vy = Math.sin(next) * sp;
     }
-    // overlapping numerals push apart, so the room fills instead of one pile growing
+    // overlapping numerals push apart along the shallower overlap axis (the quickest way out), and
+    // stop heading into each other, so a pile untangles in a second or two instead of riding along
     for (let i = 0; i < state.numerals.length; i++) {
       const a = state.numerals[i];
       for (let j = i + 1; j < state.numerals.length; j++) {
         const b = state.numerals[j];
         const dx = b.x + b.width / 2 - (a.x + a.width / 2);
         const dy = b.y + b.height / 2 - (a.y + a.height / 2);
-        const ox = (a.width + b.width) / 2 - Math.abs(dx);
-        const oy = (a.height + b.height) / 2 - Math.abs(dy);
+        const ox = (a.width + b.width) / 2 + NUMERAL.boxGap - Math.abs(dx);
+        const oy = (a.height + b.height) / 2 + NUMERAL.boxGap - Math.abs(dy);
         if (ox <= 0 || oy <= 0) continue;
-        const push = Math.min(ox, oy) * NUMERAL.separation * dt * 0.5;
-        const len = Math.hypot(dx, dy) || 1;
-        a.x -= (dx / len) * push;
-        a.y -= (dy / len) * push;
-        b.x += (dx / len) * push;
-        b.y += (dy / len) * push;
+        const alongX = ox / (a.width + b.width) < oy / (a.height + b.height);
+        const sx = alongX ? (dx < 0 ? -1 : 1) : 0;
+        const sy = alongX ? 0 : dy < 0 ? -1 : 1;
+        // depth x separation per second, but never slower than separationMin px/s; each takes half
+        const depth = alongX ? ox : oy;
+        const push = Math.min(depth, Math.max(depth * NUMERAL.separation, NUMERAL.separationMin) * dt) * 0.5;
+        a.x -= sx * push;
+        a.y -= sy * push;
+        b.x += sx * push;
+        b.y += sy * push;
+        // cancel the closing part of their velocities on that axis (each flips to drift apart)
+        if (alongX) {
+          if ((b.vx - a.vx) * sx < 0) {
+            a.vx = -sx * Math.abs(a.vx);
+            b.vx = sx * Math.abs(b.vx);
+          }
+        } else if ((b.vy - a.vy) * sy < 0) {
+          a.vy = -sy * Math.abs(a.vy);
+          b.vy = sy * Math.abs(b.vy);
+        }
       }
     }
 
@@ -573,7 +631,8 @@ export function createRun(random) {
         state.orbs.splice(i, 1);
         continue;
       }
-      if (Math.hypot(o.x - p.x, o.y - p.y) < p.r + o.r) {
+      // grabbed once the orb touches the player's drawn ring (radius p.r * 2)
+      if (Math.hypot(o.x - p.x, o.y - p.y) < o.r + p.r * 2) {
         state.orbs.splice(i, 1);
         if (o.kind === 'cash') {
           cashIn();
@@ -644,6 +703,9 @@ export function createRun(random) {
         e.vy *= 1 - Math.min(1, 2.2 * dt);
       }
     }
+
+    // points this step count toward the phase they were earned in (cash-ins included)
+    state.stats.phaseScore[state.phase] += state.score - scoreBefore;
 
     // end of run
     if (state.shields <= 0) {

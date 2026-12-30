@@ -1,4 +1,4 @@
-// A small seeded generator (mulberry32) so ?seed=N always replays the same run and the same screenshots.
+// Seeded generator (mulberry32): ?seed=N replays the same 60 s run, orbs and screenshots exactly.
 
 export function createRandom(seed) {
   let s = seed >>> 0;

@@ -1,5 +1,5 @@
-// OVERFLOW autopilot: a small look-ahead bot that drives the attract-mode demo and stages screenshots.
-// Deterministic: it reads only the run state (and the run's own seeded random).
+// Demo bot for the title screen and screenshots: grabs orbs, dodges the numerals they become, and
+// grabs the 0 once 4+ walls are worth cashing. Deterministic: reads only the run state and its seed.
 
 import { ARENA, STEP, RUN_SECONDS, PLAYER, NUMERAL, PHASES } from './config.js';
 import { numeralSegments } from './rules.js';
@@ -8,8 +8,19 @@ import { numeralSegments } from './rules.js';
 const CASH_IN_MIN_WALLS = 4;
 /** Below CASH_IN_MIN_WALLS the bot still takes a cash orb this close (px), since it costs nothing. */
 const CASH_GRAB_ANYWAY_DIST = 90;
+/** With this little time left the bot cashes in any 2+ walls: nothing later will pay them. */
+const CASH_LATE_SECONDS = 6;
 /** Walls a staged gameplay still should show while the cash orb waits on the floor. */
 const STAGE_CASH_MIN_WALLS = 6;
+/** The bot keeps this far (px) off the arena edge when it can, at EDGE_PENALTY score per px inside. */
+const EDGE_ZONE = 50;
+const EDGE_PENALTY = 0.8;
+/** Bots for the staged gameplay still, tried in turn until one reaches a cash moment with shields left. */
+const PLAY_TAKES = [
+  { greedy: true, margin: 34, cashWalls: Infinity },
+  { greedy: true, margin: 46, cashWalls: Infinity },
+  { greedy: false, margin: 46, cashWalls: Infinity },
+];
 
 const DIRS = [];
 for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) DIRS.push({ x, y });
@@ -56,7 +67,9 @@ function orbWorth(value, greedy) {
  */
 function cashOrbWorth(state, dist, cashWalls, greedy) {
   const walls = state.numerals.length;
-  if (walls >= cashWalls) return orbWorth(9, greedy) * (walls / 2);
+  // in the last seconds there is no later cash-in to save the walls for
+  const need = Number.isFinite(cashWalls) && state.timeLeft < CASH_LATE_SECONDS ? Math.min(cashWalls, 2) : cashWalls;
+  if (walls >= need) return orbWorth(9, greedy) * (walls / 2);
   return dist < CASH_GRAB_ANYWAY_DIST ? orbWorth(1, greedy) : 0;
 }
 
@@ -104,6 +117,11 @@ export function autopilotAxis(state, opts = {}) {
   const tx = target ? target.x : (ARENA.left + ARENA.right) / 2;
   const ty = target ? target.y : (ARENA.top + ARENA.bottom) / 2;
   const d0 = Math.hypot(tx - p.x, ty - p.y);
+  // the rules grab an orb once it touches the player's drawn ring (radius p.r * 2)
+  const grabReach = target ? target.r + p.r * 2 : 0;
+  // no edge dislike while the target itself is near the edge: the bot must go there to take it
+  const targetEdge = Math.min(tx - ARENA.left, ARENA.right - tx, ty - ARENA.top, ARENA.bottom - ty);
+  const edgeZone = target && targetEdge < EDGE_ZONE + grabReach ? 0 : EDGE_ZONE;
 
   let best = DIRS[4];
   let bestScore = -Infinity;
@@ -149,11 +167,12 @@ export function autopilotAxis(state, opts = {}) {
       const dt = Math.hypot(tx - x, ty - y);
       if (dt < closest) closest = dt;
     }
-    // reward progress toward the target
+    // reward progress toward the target, and reaching it (touching it with the drawn ring) in full
     score += ((d0 - closest) / (PLAYER.speed * horizon)) * (target ? 300 : 60);
-    // mild dislike of hugging walls
+    if (target && closest < grabReach) score += 300;
+    // mild dislike of hugging the arena edge, but not on the way to an orb that sits by the edge
     const wall = Math.min(x - ARENA.left, ARENA.right - x, y - ARENA.top, ARENA.bottom - y);
-    if (wall < 70) score -= (70 - wall) * 1.2;
+    if (wall < edgeZone) score -= (edgeZone - wall) * EDGE_PENALTY;
     if (score > bestScore) {
       bestScore = score;
       best = dir;
@@ -225,31 +244,38 @@ export function stageShotRun(name, run, random) {
   if (name === 'play') {
     // Late in the run (OVERFLOW phase, x3): the room is crowded, so the still shows the real pressure.
     // The bot leaves the cash orb alone here so the room keeps filling while the cyan 0 waits.
-    const opts = { greedy: true, margin: 34, cashWalls: Infinity };
-    // from 44 s some walls are OVERFLOW-born, so the still shows all three heats of the run
-    playUntil(run, 44, opts);
-    if (cashMomentOk(s)) return { screen: 'play', state: s };
-    // Prefer a cash moment; else the first plain tense-but-safe moment; else the closest fallback.
-    let plainSnap = null;
-    let snap = null;
-    let snapScore = -Infinity;
-    let lastSnap = -1;
-    while (!s.over && s.time < 56) {
-      run.step(STEP, autopilotAxis(s, opts));
+    // If a take loses its shields before such a moment, the run is replayed (the run's random just
+    // carries on, so this stays deterministic) by a more careful bot.
+    let fallback = null;
+    for (let take = 0; take < PLAY_TAKES.length; take++) {
+      if (take > 0) run.reset();
+      const opts = PLAY_TAKES[take];
+      // from 44 s some walls are OVERFLOW-born, so the still shows all three heats of the run
+      playUntil(run, 44, opts);
       if (cashMomentOk(s)) return { screen: 'play', state: s };
-      if (!plainSnap && playMomentOk(s)) plainSnap = cloneState(s);
-      if (s.time - lastSnap >= 0.25 && !s.over && s.shields >= 1 && s.hitFlash <= 0) {
-        lastSnap = s.time;
-        const gap = nearestNumeralGap(s);
-        const closeness = gap >= 0 ? -Math.abs(gap - 100) : -1000;
-        const q = s.numerals.length * 40 + s.shields * 60 + closeness;
-        if (q > snapScore) {
-          snapScore = q;
-          snap = cloneState(s);
+      // Prefer a cash moment; else the first plain tense-but-safe moment; else the closest fallback.
+      let plainSnap = null;
+      let snap = null;
+      let snapScore = -Infinity;
+      let lastSnap = -1;
+      while (!s.over && s.time < 56) {
+        run.step(STEP, autopilotAxis(s, opts));
+        if (cashMomentOk(s)) return { screen: 'play', state: s };
+        if (!plainSnap && playMomentOk(s)) plainSnap = cloneState(s);
+        if (s.time - lastSnap >= 0.25 && !s.over && s.shields >= 1 && s.hitFlash <= 0) {
+          lastSnap = s.time;
+          const gap = nearestNumeralGap(s);
+          const closeness = gap >= 0 ? -Math.abs(gap - 100) : -1000;
+          const q = s.numerals.length * 40 + s.shields * 60 + closeness;
+          if (q > snapScore) {
+            snapScore = q;
+            snap = cloneState(s);
+          }
         }
       }
+      if (!fallback) fallback = plainSnap || snap;
     }
-    if (plainSnap || snap) restoreState(run, plainSnap || snap);
+    if (fallback) restoreState(run, fallback);
     return { screen: 'play', state: run.state };
   }
   // 'over': greedy and a bit careless; the run ends by itself at 60 s at the latest

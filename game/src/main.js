@@ -1,5 +1,5 @@
-// OVERFLOW boot and loop. Input is read every frame, the run advances in fixed 1/60 s steps, and the
-// screen (title / play / paused / over) decides what is painted. The title screen is an attract mode:
+// Game loop: title -> one 60 s run -> TIME UP or CRUSHED -> Space runs it again. Input is read every
+// frame, the run advances in fixed 1/60 s steps, and the screen (title/play/paused/over) is painted. The title screen is an attract mode:
 // a demo run steered by the autopilot fills the room with numerals behind the logo.
 //
 // ?seed=N fixes the run. ?shot=title|play|over stages that scene for a screenshot, paints it twice
@@ -213,7 +213,7 @@ function runGame() {
   });
   window.addEventListener('blur', pauseIfPlaying);
 
-  announce('OVERFLOW. Every point you score becomes a wall that hunts you; grab the 0 to cash them in. Press Space to start.');
+  announce('OVERFLOW. Every number you grab comes back as a giant neon digit that hunts you; grab the 0 to cash them all in. Press Space to start.');
   requestAnimationFrame(frame);
 }
 

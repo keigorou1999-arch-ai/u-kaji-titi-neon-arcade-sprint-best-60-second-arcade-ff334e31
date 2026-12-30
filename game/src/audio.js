@@ -1,5 +1,6 @@
-// OVERFLOW: tiny WebAudio synth. Oscillators only, no files. Every method is a safe no-op until
-// unlock() has created/resumed the AudioContext from a user gesture, or if WebAudio is missing.
+// Run sounds, oscillators only (no files): grab pitch rises 1..9, a hit thuds, each phase rings
+// higher, the 0 cash-in plays one arpeggio step per wall it shatters, TIME UP rises, CRUSHED falls.
+// Every method is a safe no-op until unlock() has resumed the AudioContext from a user gesture.
 
 const MASTER_GAIN = 0.18;
 

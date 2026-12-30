@@ -1,13 +1,14 @@
-// OVERFLOW: every tuning number and colour in one place. The logical canvas is 1280x800; main.js
-// scales it to the window. Each colour has one meaning on screen (see COLORS).
+// 60 s run, 3 phases (WARM x1 -> HOT x2 -> OVERFLOW x3: bigger numbers, faster hunters), 3 shields.
+// A grabbed number becomes a wall that hunts you; the cyan 0 shatters every wall into points.
+// Every tuning number and colour lives here; each colour has one meaning on screen (see COLORS).
 
 /**
  * The run's three phases: what orbs carry, how fast numerals drift, how hard they turn toward you
  * (hunt, radians per second), how many orbs can wait on the floor, and the score multiplier.
  */
 export const PHASES = [
-  { name: 'WARM', from: 0, values: [1, 4], speed: 70, hunt: 0.15, orbs: 3, mult: 1 },
-  { name: 'HOT', from: 20, values: [2, 7], speed: 115, hunt: 0.3, orbs: 4, mult: 2 },
+  { name: 'WARM', from: 0, values: [1, 4], speed: 85, hunt: 0.26, orbs: 3, mult: 1 },
+  { name: 'HOT', from: 20, values: [2, 7], speed: 130, hunt: 0.4, orbs: 4, mult: 2 },
   { name: 'OVERFLOW', from: 40, values: [4, 9], speed: 165, hunt: 0.45, orbs: 5, mult: 3 },
 ];
 
@@ -20,8 +21,10 @@ export const RUN_SECONDS = 60;
 /**
  * The cash-in orb: a cyan 0. Grab it and every wall on the field shatters and pays its value x the
  * current multiplier, so letting the room fill up is the risk you take for a big cash-in.
+ * It never appears with fewer than minWalls walls up (a due one waits for them), and a last one
+ * comes at finalAt so the run ends on a cash-in.
  */
-export const CASH = { r: 34, every: 10, life: 5, firstAt: 6 };
+export const CASH = { r: 34, every: 10, life: 5, firstAt: 6, finalAt: 54, minWalls: 2 };
 
 export const VIEW = { width: 1280, height: 800 };
 
@@ -34,7 +37,7 @@ export const STEP = 1 / 60;
 export const COLORS = {
   ink: '#0B0912', // background
   inkLift: '#17121F', // arena floor / panels
-  score: '#FF5A1F', // ORANGE: points, and therefore danger (numerals and the HUD score)
+  score: '#FF5A1F', // ORANGE: the HUD score; walls take phaseHeat
   scoreCore: '#FFD2B0', // the hot inner core of an orange tube
   player: '#B8FF3D', // LIME: you, and your shields
   loot: '#EAF6FF', // ICE WHITE: orbs not taken yet
@@ -45,11 +48,11 @@ export const COLORS = {
   phaseHeat: ['#FFB23D', '#FF5A1F', '#FF2D6F'],
 };
 
+/** r is the collision radius; the drawn ring is r * 2, and orbs are grabbed when they touch that ring. */
 export const PLAYER = { r: 18, speed: 430, smoothing: 14, invuln: 1.2, trail: 12 };
 
 export const ORB = {
   r: 30,
-  maxOnField: 4,
   spawnEvery: 0.75,
   life: 7,
   comboWindow: 2.0,
@@ -65,8 +68,16 @@ export const NUMERAL = {
   harmlessSeconds: 0.4,
   /** A newborn numeral warms up this long before its tube is hot enough to hurt. */
   bornGrace: 0.8,
-  /** How hard overlapping numerals push apart (per second), so they spread across the room instead of stacking. */
-  separation: 2.5,
+  /**
+   * How hard overlapping numerals push apart: the overlap depth x separation per second, at least
+   * separationMin px/s, so piles untangle within a second or two instead of riding along together.
+   */
+  separation: 4,
+  separationMin: 60,
+  /** Walls count as touching (for spawning and pushing apart) when their boxes come this close (px). */
+  boxGap: 12,
+  /** A new wall looks this far (px) from its orb for a spot clear of other walls before settling. */
+  spreadReach: 380,
   spawnClearance: 90,
 };
 
