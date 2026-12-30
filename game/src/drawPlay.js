@@ -66,8 +66,8 @@ export function drawHud(ctx, state, now) {
 
   drawPhaseBar(ctx, state, phase);
 
-  // Right: shields as big lime diamonds (lost ones unlit).
-  // No label: lime diamonds are the same shape and colour as you, so they read as your lives.
+  // Right: shields as lime shield crests (lost ones unlit). No label: lime = yours, and the crest
+  // shape says "shield" without looking like the star spark you steer.
   const right = 1240;
   const pipR = 28;
   const pipGap = 56;
@@ -277,7 +277,7 @@ function drawEffects(ctx, state, popups) {
     if ((e.kind === 'popup') !== popups) continue;
     const k = clamp01(e.age / (e.life || 1));
     const a = 1 - k;
-    const color = e.color || COLORS.score;
+    const color = e.color || COLORS.points;
     if (e.kind === 'burst') {
       drawBurst(ctx, e, k);
     } else if (e.kind === 'shard') {
@@ -363,25 +363,30 @@ function drawBurst(ctx, e, k) {
 // ---------------------------------------------------------------------------------------------
 // Player
 
+/**
+ * You: a four-point lime star spark inside a bright lime ring (the pickup reach), wrapped in a wide
+ * lime bloom and dragging a glowing comet trail, so it reads as the hero even shrunk to a thumbnail.
+ * The shield pips are lime shield crests, a different silhouette, so the spark never looks like UI.
+ */
 function drawPlayer(ctx, state, t) {
   const p = state.player;
   if (!p) return;
   const r = p.r || PLAYER.r;
   // Halo radius = PLAYER.r * 2: rules take an orb when centres are closer than ORB.r + PLAYER.r * 2,
-  // so the orb is taken the moment it touches this ring.
+  // so the orb is taken the moment it touches this ring. The rules keep the centre PLAYER.edge
+  // (ring + 4 px) inside the arena, so the spark is drawn exactly where it is.
   const halo = r * 2;
-  // Draw-only clamp so the halo never pokes out of the arena frame (state is not changed).
-  const m = halo + 4;
-  const x = clamp(p.x, ARENA.left + m, ARENA.right - m);
-  const y = clamp(p.y, ARENA.top + m, ARENA.bottom - m);
-  const R = r * 1.75; // diamond half-height, inside the halo
+  const x = p.x;
+  const y = p.y;
+  const R = r * 1.9; // star tip radius, poking just past the ring
+  const spin = t * 1.6;
   if (p.invuln > 0 && Math.floor(p.invuln * 12) % 2 === 1) {
     // Blink: still show a faint outline so you never lose yourself.
     ctx.save();
-    ctx.globalAlpha = 0.45;
+    ctx.globalAlpha = 0.5;
     ctx.strokeStyle = COLORS.player;
     ctx.lineWidth = 3;
-    diamondPath(ctx, x, y, R);
+    starPath(ctx, x, y, R, spin);
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(x, y, halo, 0, TAU);
@@ -392,53 +397,81 @@ function drawPlayer(ctx, state, t) {
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  // Trail: fading lime ribbon, oldest first.
+  // Wide soft bloom: the brightest, biggest light blob on the floor is you.
+  const bloom = ctx.createRadialGradient(x, y, halo * 0.8, x, y, halo * 2.5);
+  bloom.addColorStop(0, withRgbaAlpha(COLORS.player, 0.5));
+  bloom.addColorStop(0.45, withRgbaAlpha(COLORS.player, 0.16));
+  bloom.addColorStop(1, withRgbaAlpha(COLORS.player, 0));
+  ctx.fillStyle = bloom;
+  ctx.beginPath();
+  ctx.arc(x, y, halo * 2.5, 0, TAU);
+  ctx.fill();
+  // Comet trail: a tapering lime ribbon, glowing, widest at the spark.
   const trail = p.trail || [];
   if (trail.length > 1) {
+    ctx.shadowColor = COLORS.player;
+    ctx.shadowBlur = 14;
+    ctx.strokeStyle = COLORS.player;
     for (let i = 1; i < trail.length; i++) {
       const k = i / trail.length;
-      ctx.globalAlpha = 0.55 * k;
-      ctx.strokeStyle = COLORS.player;
-      ctx.lineWidth = 2 + r * 0.9 * k;
+      ctx.globalAlpha = 0.85 * k;
+      ctx.lineWidth = 3 + r * 1.8 * k;
       ctx.beginPath();
       ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
       ctx.lineTo(trail[i].x, trail[i].y);
       ctx.stroke();
     }
+    ctx.shadowBlur = 0;
     ctx.globalAlpha = 1;
   }
   // Dark separation disc so the spark stands off the walls behind it.
-  ctx.fillStyle = withRgbaAlpha(COLORS.ink, 0.75);
+  ctx.fillStyle = withRgbaAlpha(COLORS.ink, 0.8);
   ctx.beginPath();
   ctx.arc(x, y, halo, 0, TAU);
   ctx.fill();
-  ctx.fillStyle = withRgbaAlpha(COLORS.player, 0.16);
+  ctx.fillStyle = withRgbaAlpha(COLORS.player, 0.2);
   ctx.fill();
-  // Halo ring (the pickup reach): dark outline under a lime ring.
-  ctx.beginPath();
-  ctx.arc(x, y, halo, 0, TAU);
+  // Halo ring (the pickup reach): dark outline under a fat, bright lime tube.
   ctx.strokeStyle = COLORS.ink;
-  ctx.lineWidth = 8;
+  ctx.lineWidth = 11;
   ctx.stroke();
   ctx.strokeStyle = COLORS.player;
-  ctx.globalAlpha = 0.75 + 0.2 * Math.sin(t * 6);
-  ctx.lineWidth = 4;
+  ctx.shadowColor = COLORS.player;
+  ctx.shadowBlur = 18;
+  ctx.globalAlpha = 0.85 + 0.15 * Math.sin(t * 6);
+  ctx.lineWidth = 6;
   ctx.stroke();
+  ctx.shadowBlur = 0;
   ctx.globalAlpha = 1;
-  // The spark: a bright lime diamond with a thick dark outline and a white-hot core.
-  diamondPath(ctx, x, y, R);
+  // The spark: a four-point lime star with a thick dark outline and a white-hot core.
+  starPath(ctx, x, y, R, spin);
   ctx.strokeStyle = COLORS.ink;
-  ctx.lineWidth = 7;
+  ctx.lineWidth = 6;
   ctx.stroke();
   ctx.shadowColor = COLORS.player;
-  ctx.shadowBlur = 20;
+  ctx.shadowBlur = 22;
   ctx.fillStyle = COLORS.player;
   ctx.fill();
   ctx.shadowBlur = 0;
-  diamondPath(ctx, x, y, R * 0.4);
+  ctx.beginPath();
+  ctx.arc(x, y, r * 0.42, 0, TAU);
   ctx.fillStyle = COLORS.loot;
   ctx.fill();
   ctx.restore();
+}
+
+/** A four-point star (tips at radius R, waist at 0.3 R), turned by angle a. */
+function starPath(ctx, x, y, R, a) {
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const ang = a + (i * Math.PI) / 4;
+    const rr = i % 2 === 0 ? R : R * 0.3;
+    const px = x + Math.cos(ang) * rr;
+    const py = y + Math.sin(ang) * rr;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -516,7 +549,7 @@ export function drawBackdrop(ctx, state, now, opts = {}) {
 function drawPip(ctx, x, y, r, lit) {
   ctx.save();
   ctx.lineJoin = 'round';
-  diamondPath(ctx, x, y, r);
+  shieldPath(ctx, x, y, r);
   if (lit) {
     ctx.strokeStyle = COLORS.ink;
     ctx.lineWidth = 4;
@@ -535,12 +568,16 @@ function drawPip(ctx, x, y, r, lit) {
   ctx.restore();
 }
 
-function diamondPath(ctx, x, y, r) {
+/** A heater-shield crest centred on (x, y), r tall each way: flat top, round sides, pointed foot. */
+function shieldPath(ctx, x, y, r) {
+  const w = r * 0.78;
+  const top = y - r * 0.85;
   ctx.beginPath();
-  ctx.moveTo(x, y - r);
-  ctx.lineTo(x + r * 0.8, y);
-  ctx.lineTo(x, y + r);
-  ctx.lineTo(x - r * 0.8, y);
+  ctx.moveTo(x - w, top);
+  ctx.lineTo(x + w, top);
+  ctx.lineTo(x + w, y);
+  ctx.quadraticCurveTo(x + w, y + r * 0.6, x, y + r);
+  ctx.quadraticCurveTo(x - w, y + r * 0.6, x - w, y);
   ctx.closePath();
 }
 
@@ -566,10 +603,6 @@ function heatColor(p) {
 function animTime(state, now) {
   if (state && Number.isFinite(state.time)) return state.time;
   return (now || 0) / 1000;
-}
-
-function clamp(v, lo, hi) {
-  return v < lo ? lo : v > hi ? hi : v;
 }
 
 function clamp01(v) {

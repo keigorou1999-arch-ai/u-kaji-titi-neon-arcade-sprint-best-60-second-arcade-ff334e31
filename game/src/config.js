@@ -6,7 +6,7 @@
  * The run's three phases: what orbs carry, how fast numerals drift, how hard they turn toward you
  * (hunt, radians per second), how many orbs can wait on the floor, and the score multiplier.
  */
-export const PHASES = [
+export const PHASES = [ // 60s: x1 > x2 > x3, faster walls
   { name: 'WARM', from: 0, values: [1, 4], speed: 85, hunt: 0.26, orbs: 3, mult: 1 },
   { name: 'HOT', from: 20, values: [2, 7], speed: 130, hunt: 0.4, orbs: 4, mult: 2 },
   { name: 'OVERFLOW', from: 40, values: [4, 9], speed: 165, hunt: 0.45, orbs: 5, mult: 3 },
@@ -22,9 +22,10 @@ export const RUN_SECONDS = 60;
  * The cash-in orb: a cyan 0. Grab it and every wall on the field shatters and pays its value x the
  * current multiplier, so letting the room fill up is the risk you take for a big cash-in.
  * It never appears with fewer than minWalls walls up (a due one waits for them), and a last one
- * comes at finalAt so the run ends on a cash-in.
+ * comes at finalAt so the run ends on a cash-in. Piling up pays: every wall beyond pileFrom adds
+ * pileBonus x the multiplier on top.
  */
-export const CASH = { r: 34, every: 10, life: 5, firstAt: 6, finalAt: 54, minWalls: 2 };
+export const CASH = { r: 34, every: 10, life: 5, firstAt: 6, finalAt: 54, minWalls: 5, pileFrom: 3, pileBonus: 5 };
 
 export const VIEW = { width: 1280, height: 800 };
 
@@ -38,6 +39,7 @@ export const COLORS = {
   ink: '#0B0912', // background
   inkLift: '#17121F', // arena floor / panels
   score: '#FF5A1F', // ORANGE: the HUD score; walls take phaseHeat
+  points: '#EAF6FF', // ICE WHITE: "+N" popups, the points an orb just paid (never a wall colour)
   scoreCore: '#FFD2B0', // the hot inner core of an orange tube
   player: '#B8FF3D', // LIME: you, and your shields
   loot: '#EAF6FF', // ICE WHITE: orbs not taken yet
@@ -48,8 +50,11 @@ export const COLORS = {
   phaseHeat: ['#FFB23D', '#FF5A1F', '#FF2D6F'],
 };
 
-/** r is the collision radius; the drawn ring is r * 2, and orbs are grabbed when they touch that ring. */
-export const PLAYER = { r: 18, speed: 430, smoothing: 14, invuln: 1.2, trail: 12 };
+/**
+ * r is the collision radius; the drawn ring is r * 2, and orbs are grabbed when they touch that ring.
+ * edge: the player's centre stays this far inside the arena (ring + 4 px), in the rules and the drawing.
+ */
+export const PLAYER = { r: 18, speed: 430, smoothing: 14, invuln: 1.2, trail: 20, edge: 40 };
 
 export const ORB = {
   r: 30,

@@ -4,21 +4,18 @@
 
 import { COLORS, VIEW, PHASES } from './config.js';
 import { drawNeonText, measureNeonText, drawNeonPath } from './neonFont.js';
-import { drawBackdrop, drawPlayfield, drawSolidDisc, drawInkText } from './drawPlay.js';
+import { drawSolidDisc, drawInkText } from './drawPlay.js';
 
 /**
- * The cover image: live demo room, the name, the whole twist in one line, then two beats on one
+ * The cover image: a calm empty floor (no live room, so no ghost digits), the name, the whole twist in one line, then two beats on one
  * grid (grab a number -> it becomes a wall that hunts you; grab the cyan 0 -> every wall shatters
  * into points), then two short lines: the 60-second phase ladder, and controls around the prompt.
  */
 export function drawTitle(ctx, demoState, now, best) {
   // No arena frame here: its top edge would cut straight through the name.
-  room(ctx, demoState, now, { frame: false });
-  veil(ctx, 0.34);
-  // Calm behind the name; an almost solid soft panel behind the lesson so the hero glyphs read
-  // cleanly. The live room stays visible around the edges.
-  band(ctx, 30, 280, 0.8);
-  softPanel(ctx, 34, 250, W - 68, 510, 0.95);
+  // Only the empty ledger floor behind the title: no live orbs or walls, so no stray ghost digits
+  // show through the lesson.
+  calmFloor(ctx);
 
   drawBest(ctx, best);
 
@@ -60,7 +57,21 @@ export function drawTitle(ctx, demoState, now, best) {
   drawOrbIcon(ctx, 116, rowMid, 42, 7, COLORS.loot);
   drawArrow(ctx, 176, 234, rowMid, COLORS.dim);
   drawHunt(ctx, 300, rowMid);
-  drawNeonText(ctx, 'GRAB A NUMBER: +7', colA, capY, capH, COLORS.loot, capOpts);
+  // Truthful numbers: a 7 only spawns from HOT on, so it pays 7 x 2.
+  drawRuns(
+    ctx,
+    [
+      { text: 'GRAB A 7:', color: COLORS.loot },
+      { text: '+14', color: COLORS.loot, gap: capH * 0.7 },
+      { text: '(', color: COLORS.phaseHeat[1], paren: -1, gap: capH * 0.9 },
+      { text: 'HOT ×2', color: COLORS.phaseHeat[1], gap: capH * 0.35 },
+      { text: ')', color: COLORS.phaseHeat[1], paren: 1, gap: capH * 0.35 },
+    ],
+    colA,
+    capY,
+    capH,
+    { tracking: 0.22, glow: 0.75 },
+  );
   drawNeonText(ctx, 'THEN IT HUNTS YOU', colA, capY + capGap, capH, COLORS.score, capOpts);
 
   // Beat 2: [cyan 0 orb] -> [the walls burst into point chips that add up to one big cyan total].
@@ -80,29 +91,42 @@ export function drawTitle(ctx, demoState, now, best) {
   drawRuns(ctx, ladder, CX, 606, ph, { tracking: 0.22, glow: 0.8 });
 
   // Line 2: the prompt, flanked by the controls and the shields, all on one centre line.
-  const pH = 36;
-  const pY = 664;
-  const pOpts = { tracking: 0.28, glow: 1.1 };
+  // PRESS SPACE is the loudest thing below the name: biggest, brightest, inside a lit lime frame.
+  const pH = 50;
+  const pY = 668;
+  const pOpts = { tracking: 0.26, glow: 1.7, weight: 0.1 };
   const pW = measureNeonText('PRESS SPACE', pH, pOpts);
-  drawNeonText(ctx, 'PRESS SPACE', CX, pY, pH, COLORS.player, { ...pOpts, align: 'center', alpha: pulseAlpha(now) });
-  const sH = 26;
+  const bx = CX - pW / 2 - 30;
+  const bw = pW + 60;
+  const by = pY - 18;
+  const bh = pH + 36;
+  ctx.save();
+  ctx.fillStyle = 'rgba(184,255,61,0.10)';
+  ctx.strokeStyle = COLORS.player;
+  ctx.shadowColor = COLORS.player;
+  ctx.shadowBlur = 22;
+  ctx.lineWidth = 4;
+  ctx.globalAlpha = 0.85 + 0.15 * Math.sin((now / 1.2) * Math.PI * 2);
+  roundRect(ctx, bx, by, bw, bh, 18);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+  drawNeonText(ctx, 'PRESS SPACE', CX, pY, pH, COLORS.player, { ...pOpts, align: 'center' });
+  const sH = 22;
   const sY = pY + (pH - sH) / 2;
-  const sOpts = { tracking: 0.22, glow: 0.7 };
-  drawNeonText(ctx, 'ARROW KEYS', CX - pW / 2 - 56, sY, sH, COLORS.loot, { ...sOpts, align: 'right' });
-  drawNeonText(ctx, '3 SHIELDS', CX + pW / 2 + 56, sY, sH, COLORS.player, { ...sOpts, align: 'left' });
+  const sOpts = { tracking: 0.22, glow: 0.4, alpha: 0.72 };
+  drawNeonText(ctx, 'ARROW KEYS', bx - 34, sY, sH, COLORS.loot, { ...sOpts, align: 'right' });
+  drawNeonText(ctx, '3 SHIELDS', bx + bw + 34, sY, sH, COLORS.loot, { ...sOpts, align: 'left' });
 }
 
 /**
- * End of run: the room as it ended, the verdict, the final score, the score each phase earned as
- * three heat bars (the run getting hotter, at a glance), four big stats and the retry prompt.
+ * End of run: a calm empty floor, the verdict, the final score, the score each phase earned as
+ * three heat bars (the run getting hotter, at a glance), four big stats in two rows and the retry prompt.
  */
 export function drawGameOver(ctx, state, now, best, isNewBest) {
   // No arena frame: its top edge would cut through the verdict.
-  room(ctx, state, now, { frame: false });
-  veil(ctx, 0.74);
-  band(ctx, 10, 380, 0.5);
-  softPanel(ctx, 150, 340, W - 300, 330, 0.9);
-  band(ctx, 520, 720, 0.6);
+  // Only the empty floor: the run's leftover walls and orbs would show through as ghost digits.
+  calmFloor(ctx);
 
   const s = state || {};
   const st = s.stats || {};
@@ -141,32 +165,27 @@ export function drawGameOver(ctx, state, now, best, isNewBest) {
   // Points per phase: WARM / HOT / OVERFLOW, each bar in its phase heat, length in proportion.
   drawPhaseBars(ctx, st.phaseScore, 392);
 
-  // Four stats, big enough to survive a thumbnail.
-  const sh = 32;
-  const G = sh * 1.1;
-  const g = sh * 0.4;
-  drawRuns(
-    ctx,
-    [
-      { text: 'ORBS', color: COLORS.loot },
-      { text: num(st.grabbed), color: COLORS.player, gap: g },
-      { text: ' ', color: COLORS.dim, dot: true, gap: G / 2 },
-      { text: 'BIGGEST', color: COLORS.loot, gap: G / 2 },
-      { text: num(st.biggest), color: COLORS.score, gap: g },
-      { text: ' ', color: COLORS.dim, dot: true, gap: G / 2 },
-      { text: 'CASHED', color: COLORS.loot, gap: G / 2 },
-      { text: num(st.cashed), color: COLORS.cash, gap: g },
-      { text: ' ', color: COLORS.dim, dot: true, gap: G / 2 },
-      { text: 'HITS', color: COLORS.loot, gap: G / 2 },
-      { text: num(st.hits), color: COLORS.hurt, gap: g },
-    ],
-    CX,
-    580,
-    sh,
-    { tracking: 0.2, glow: 0.7 },
-  );
+  // Four stats as a 2x2 grid of big label/value pairs, so each survives a thumbnail.
+  const sh = 40;
+  const sOpts = { tracking: 0.2, glow: 0.8 };
+  const cells = [
+    ['ORBS', num(st.grabbed), COLORS.player],
+    ['BIGGEST', num(st.biggest), COLORS.score],
+    ['CASHED', num(st.cashed), COLORS.cash],
+    ['HITS', num(st.hits), COLORS.hurt],
+  ];
+  for (let row = 0; row < 2; row++) {
+    const runs = [];
+    for (let k = 0; k < 2; k++) {
+      const [label, value, color] = cells[row * 2 + k];
+      if (k) runs.push({ text: ' ', color: COLORS.dim, dot: true, gap: sh * 0.8 });
+      runs.push({ text: label, color: COLORS.loot, gap: k ? sh * 0.8 : 0 });
+      runs.push({ text: value, color, gap: sh * 0.45 });
+    }
+    drawRuns(ctx, runs, CX, 566 + row * 56, sh, sOpts);
+  }
 
-  drawNeonText(ctx, 'PRESS SPACE TO RUN IT AGAIN', CX, 674, 36, COLORS.player, { align: 'center', tracking: 0.24, glow: 1.1, alpha: pulseAlpha(now) });
+  drawNeonText(ctx, 'PRESS SPACE TO RUN IT AGAIN', CX, 702, 40, COLORS.player, { align: 'center', tracking: 0.22, glow: 1.3, alpha: pulseAlpha(now) });
 }
 
 /** Pause overlay, drawn over whatever frame is already on the canvas. */
@@ -212,21 +231,44 @@ function band(ctx, y0, y1, alpha) {
   ctx.restore();
 }
 
-/** An ink panel whose edges melt into the room on all four sides (no visible card border). */
-function softPanel(ctx, x, y, w, h, alpha) {
-  const f = 46; // feather in px
+/**
+ * The menu floor: plain ink with the room's faint ledger rules across the whole screen (no arena
+ * box, no live orbs or walls), darkened at the corners so the content sits in a soft pool of light.
+ */
+function calmFloor(ctx) {
   ctx.save();
-  ctx.fillStyle = `rgba(11,9,18,${alpha})`;
-  ctx.filter = `blur(${f / 2}px)`;
-  ctx.fillRect(x + f / 2, y + f / 2, w - f, h - f);
-  ctx.filter = 'none';
+  ctx.fillStyle = COLORS.ink;
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = COLORS.loot;
+  ctx.globalAlpha = 0.035;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let y = 40; y < H; y += 40) {
+    ctx.moveTo(0, y + 0.5);
+    ctx.lineTo(W, y + 0.5);
+  }
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  const g = ctx.createRadialGradient(CX, H / 2, 260, CX, H / 2, 860);
+  g.addColorStop(0, 'rgba(11,9,18,0)');
+  g.addColorStop(1, 'rgba(11,9,18,0.8)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
   ctx.restore();
 }
 
-function room(ctx, state, now, opts) {
-  // drawPlay.js reads opts.frame / opts.frameTop; an older drawBackdrop simply ignores the extra arg.
-  drawBackdrop(ctx, state, now, opts);
-  if (state) drawPlayfield(ctx, state, now);
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.arcTo(x + w, y, x + w, y + r, r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+  ctx.lineTo(x + r, y + h);
+  ctx.arcTo(x, y + h, x, y + h - r, r);
+  ctx.lineTo(x, y + r);
+  ctx.arcTo(x, y, x + r, y, r);
+  ctx.closePath();
 }
 
 /**
@@ -251,6 +293,14 @@ function drawRuns(ctx, runs, cx, y, h, opts = {}) {
       ctx.arc(mx, my, h * 0.09, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
+    } else if (r.paren) {
+      // The neon font has no brackets: a short bent tube, opening towards the text it encloses.
+      const pts = [];
+      for (let k = 0; k <= 8; k++) {
+        const a = -0.9 + (1.8 * k) / 8;
+        pts.push([mx + r.paren * h * 0.22 * (Math.cos(a) - 0.6), my + h * 0.6 * Math.sin(a)]);
+      }
+      drawNeonPath(ctx, [pts], r.color, h * 0.09, opts.glow ?? 0.8);
     } else if (r.chev) {
       const k = h * 0.2;
       drawNeonPath(ctx, [[[mx - k * 0.6, my - k], [mx + k * 0.6, my], [mx - k * 0.6, my + k]]], r.color, h * 0.09, 0.8);
@@ -296,7 +346,9 @@ function drawHunt(ctx, x, cy) {
     const k = i / 16;
     trail.push([x + 150 + (sx - x - 150) * k, cy + 58 - (cy + 58 - sy) * (2 * k - k * k)]);
   }
-  drawSpark(ctx, sx, sy, 14, trail);
+  drawSpark(ctx, sx, sy, 18, trail);
+  // Name the diamond so "it hunts you" reads at a glance.
+  drawNeonText(ctx, 'YOU', sx + 44, sy - 14, 28, COLORS.player, { align: 'left', tracking: 0.2, glow: 0.9 });
 
   // Pursuit: a dashed orange arrow from the wall towards the spark.
   const ax0 = x + 92;
@@ -333,7 +385,7 @@ function drawHunt(ctx, x, cy) {
 
 /**
  * Beat 2's picture: the cash-in. A cyan blast ring around one big cyan total (+63); the walls'
- * pieces fly out of it as small point chips in their phase heat (+4 +18 +27 +14 = 63).
+ * pieces fly out of it as point chips, all at OVERFLOW ×3 (4, 9, 5 and 3 walls: +12 +27 +15 +9 = 63).
  */
 function drawCashOut(ctx, cx, cy) {
   ctx.save();
@@ -350,10 +402,10 @@ function drawCashOut(ctx, cx, cy) {
   ctx.restore();
 
   const chips = [
-    [-128, -74, '+4', 0],
-    [124, -78, '+18', 1],
-    [132, 66, '+27', 2],
-    [-122, 70, '+14', 1],
+    [-128, -74, '+12', 2],
+    [124, -78, '+27', 2],
+    [132, 66, '+15', 2],
+    [-122, 70, '+9', 2],
   ];
   const ch = 26;
   for (const [dx, dy, text, heat] of chips) {
@@ -418,34 +470,69 @@ function drawPhaseBars(ctx, scores, y0) {
   });
 }
 
+/**
+ * The player exactly as in play (drawPlayer in drawPlay.js): fading lime trail, dark separation disc,
+ * lime halo ring, then a bright lime diamond with a dark outline and a white-hot core.
+ */
 function drawSpark(ctx, x, y, r, trail) {
+  const halo = r * 2;
+  const R = r * 1.75;
   ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
   if (trail && trail.length > 1) {
     for (let i = 1; i < trail.length; i++) {
       const k = i / trail.length;
       ctx.strokeStyle = COLORS.player;
-      ctx.globalAlpha = 0.12 + 0.5 * k;
-      ctx.lineWidth = r * (0.3 + 0.9 * k);
-      ctx.lineCap = 'round';
+      ctx.globalAlpha = 0.55 * k;
+      ctx.lineWidth = 2 + r * 0.9 * k;
       ctx.beginPath();
       ctx.moveTo(trail[i - 1][0], trail[i - 1][1]);
       ctx.lineTo(trail[i][0], trail[i][1]);
       ctx.stroke();
     }
+    ctx.globalAlpha = 1;
   }
-  ctx.globalAlpha = 1;
-  ctx.shadowColor = COLORS.player;
-  ctx.shadowBlur = 26;
-  ctx.fillStyle = COLORS.player;
+  ctx.fillStyle = 'rgba(11,9,18,0.75)';
   ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.arc(x, y, halo, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(184,255,61,0.16)';
+  ctx.fill();
+  ctx.strokeStyle = COLORS.ink;
+  ctx.lineWidth = 8;
+  ctx.stroke();
+  ctx.strokeStyle = COLORS.player;
+  ctx.globalAlpha = 0.9;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  starPath(ctx, x, y, R * 1.05, 0.35);
+  ctx.strokeStyle = COLORS.ink;
+  ctx.lineWidth = 7;
+  ctx.stroke();
+  ctx.shadowColor = COLORS.player;
+  ctx.shadowBlur = 20;
+  ctx.fillStyle = COLORS.player;
   ctx.fill();
   ctx.shadowBlur = 0;
-  ctx.fillStyle = '#F4FFE0';
   ctx.beginPath();
-  ctx.arc(x, y, r * 0.45, 0, Math.PI * 2);
+  ctx.arc(x, y, r * 0.35, 0, Math.PI * 2);
+  ctx.fillStyle = COLORS.loot;
   ctx.fill();
   ctx.restore();
+}
+
+// The same four-point star the player is drawn as in play (drawPlay.js drawPlayer).
+function starPath(ctx, x, y, R, a) {
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const ang = a + (i * Math.PI) / 4;
+    const rr = i % 2 === 0 ? R : R * 0.3;
+    if (i === 0) ctx.moveTo(x + Math.cos(ang) * rr, y + Math.sin(ang) * rr);
+    else ctx.lineTo(x + Math.cos(ang) * rr, y + Math.sin(ang) * rr);
+  }
+  ctx.closePath();
 }
 
 function drawArrow(ctx, x0, x1, y, color) {

@@ -1,25 +1,24 @@
 // Demo bot for the title screen and screenshots: grabs orbs, dodges the numerals they become, and
-// grabs the 0 once 4+ walls are worth cashing. Deterministic: reads only the run state and its seed.
+// grabs the 0 once 5+ walls are worth cashing. Deterministic: reads only the run state and its seed.
 
-import { ARENA, STEP, RUN_SECONDS, PLAYER, NUMERAL, PHASES } from './config.js';
+import { ARENA, STEP, RUN_SECONDS, PLAYER, NUMERAL } from './config.js';
 import { numeralSegments } from './rules.js';
 
 /** The bot cashes in once this many walls are up: fewer would waste the cyan 0. */
-const CASH_IN_MIN_WALLS = 4;
+const CASH_IN_MIN_WALLS = 5;
 /** Below CASH_IN_MIN_WALLS the bot still takes a cash orb this close (px), since it costs nothing. */
 const CASH_GRAB_ANYWAY_DIST = 90;
 /** With this little time left the bot cashes in any 2+ walls: nothing later will pay them. */
 const CASH_LATE_SECONDS = 6;
-/** Walls a staged gameplay still should show while the cash orb waits on the floor. */
-const STAGE_CASH_MIN_WALLS = 6;
 /** The bot keeps this far (px) off the arena edge when it can, at EDGE_PENALTY score per px inside. */
 const EDGE_ZONE = 50;
 const EDGE_PENALTY = 0.8;
-/** Bots for the staged gameplay still, tried in turn until one reaches a cash moment with shields left. */
+/** Bots for the staged gameplay still; every take is scored and the best frame of all is kept. */
 const PLAY_TAKES = [
   { greedy: true, margin: 34, cashWalls: Infinity },
+  { greedy: true, margin: 12, cashWalls: Infinity },
   { greedy: true, margin: 46, cashWalls: Infinity },
-  { greedy: false, margin: 46, cashWalls: Infinity },
+  { greedy: false, margin: 20, cashWalls: Infinity },
 ];
 
 const DIRS = [];
@@ -143,8 +142,8 @@ export function autopilotAxis(state, opts = {}) {
       const blend = Math.min(1, t * PLAYER.smoothing * 0.5);
       const vx = p.vx + (dx * PLAYER.speed - p.vx) * blend;
       const vy = p.vy + (dy * PLAYER.speed - p.vy) * blend;
-      x = Math.min(ARENA.right - p.r, Math.max(ARENA.left + p.r, x + (vx * horizon) / samples));
-      y = Math.min(ARENA.bottom - p.r, Math.max(ARENA.top + p.r, y + (vy * horizon) / samples));
+      x = Math.min(ARENA.right - PLAYER.edge, Math.max(ARENA.left + PLAYER.edge, x + (vx * horizon) / samples));
+      y = Math.min(ARENA.bottom - PLAYER.edge, Math.max(ARENA.top + PLAYER.edge, y + (vy * horizon) / samples));
       const weight = 1.4 - (0.8 * i) / samples; // near future matters most
       if (p.invuln <= t) {
         for (const q of nums) {
@@ -200,19 +199,54 @@ function restoreState(run, snap) {
   Object.assign(s, snap);
 }
 
-function playMomentOk(s, minWalls = 7) {
-  if (s.over || s.shields < 2 || s.numerals.length < minWalls) return false;
-  if (s.player.invuln > 0 || s.hitFlash > 0) return false;
-  const gap = nearestNumeralGap(s);
-  return gap >= 60 && gap <= 140;
+/**
+ * The closest big (6+) harmful wall that is heading at the player: {gap, cos} or null. gap is px
+ * between the player's edge and the tube's edge; cos is how straight its heading points at you.
+ */
+function closingWall(s) {
+  const p = s.player;
+  let best = null;
+  for (const n of s.numerals) {
+    if (n.value < 6 || n.age < NUMERAL.bornGrace || n.life - n.age <= NUMERAL.dyingSeconds) continue;
+    const half = (n.height * NUMERAL.strokeRatio) / 2;
+    let gap = Infinity;
+    for (const sg of numeralSegments(n)) gap = Math.min(gap, segDist(p.x, p.y, sg, 0, 0) - p.r - half);
+    const dx = p.x - (n.x + n.width / 2);
+    const dy = p.y - (n.y + n.height / 2);
+    const cos = (n.vx * dx + n.vy * dy) / ((Math.hypot(n.vx, n.vy) || 1) * (Math.hypot(dx, dy) || 1));
+    if (cos < 0.4) continue;
+    if (!best || gap < best.gap) best = { gap, cos };
+  }
+  return best;
 }
 
-/** The best gameplay still: OVERFLOW, a full room, the cyan 0 waiting, and the player safe but close. */
-function cashMomentOk(s) {
-  const overflowPhase = PHASES.length - 1;
-  if (s.phase !== overflowPhase) return false;
-  if (!s.orbs.some((o) => o.kind === 'cash')) return false;
-  return playMomentOk(s, STAGE_CASH_MIN_WALLS);
+/**
+ * How good a frame is as the gameplay still, or -Infinity if unusable. Wants: the player near the
+ * middle and moving fast, a big wall closing in (close but not touching), a full room in more than one
+ * heat, several orbs, the cyan 0 waiting, and one shield already lost (2 of 3) so danger shows.
+ */
+function playStillScore(s) {
+  if (s.over || s.shields < 1 || s.player.invuln > 0 || s.hitFlash > 0) return -Infinity;
+  if (s.effects.some((e) => e.kind === 'burst')) return -Infinity;
+  const p = s.player;
+  const fx = Math.abs(p.x - (ARENA.left + ARENA.right) / 2) / ((ARENA.right - ARENA.left) / 2);
+  const fy = Math.abs(p.y - (ARENA.top + ARENA.bottom) / 2) / ((ARENA.bottom - ARENA.top) / 2);
+  if (fx > 0.6 || fy > 0.6) return -Infinity;
+  const gap = nearestNumeralGap(s);
+  if (gap < 12) return -Infinity;
+  let q = -(fx + fy) * 200;
+  const threat = closingWall(s);
+  if (threat && threat.gap < 140) q += 320 - Math.abs(threat.gap - 55) * 2 + threat.cos * 60;
+  q += Math.min(s.numerals.length, 8) * 35;
+  q += (new Set(s.numerals.map((n) => n.heat)).size - 1) * 140;
+  const values = s.orbs.filter((o) => o.kind !== 'cash').length;
+  q += Math.min(values, 5) * 30;
+  if (s.orbs.some((o) => o.kind === 'cash' && o.life - o.age > 1.6)) q += 300;
+  q += s.shields === 2 ? 220 : s.shields === 3 ? 90 : 0;
+  // moving fast shows the comet trail; a +N popup sitting on the spark would hide it
+  q += Math.min(Math.hypot(p.vx, p.vy), PLAYER.speed) * 0.4;
+  if (s.effects.some((e) => e.kind === 'popup' && Math.hypot(e.x - p.x, e.y - p.y) < 110)) q -= 150;
+  return q;
 }
 
 /**
@@ -242,40 +276,28 @@ export function stageShotRun(name, run, random) {
     return { screen: 'title', state: s };
   }
   if (name === 'play') {
-    // Late in the run (OVERFLOW phase, x3): the room is crowded, so the still shows the real pressure.
-    // The bot leaves the cash orb alone here so the room keeps filling while the cyan 0 waits.
-    // If a take loses its shields before such a moment, the run is replayed (the run's random just
-    // carries on, so this stays deterministic) by a more careful bot.
-    let fallback = null;
+    // From 38 s the room holds HOT (orange) and OVERFLOW (red-pink) walls, so the still shows the
+    // heat climbing. The bots leave the cash orb alone so the room keeps filling while the cyan 0
+    // waits. Each take replays the run (its random just carries on, so this stays deterministic) and
+    // the best-scoring frame of all takes is kept (see playStillScore).
+    let best = null;
+    let bestScore = -Infinity;
     for (let take = 0; take < PLAY_TAKES.length; take++) {
       if (take > 0) run.reset();
       const opts = PLAY_TAKES[take];
-      // from 44 s some walls are OVERFLOW-born, so the still shows all three heats of the run
-      playUntil(run, 44, opts);
-      if (cashMomentOk(s)) return { screen: 'play', state: s };
-      // Prefer a cash moment; else the first plain tense-but-safe moment; else the closest fallback.
-      let plainSnap = null;
-      let snap = null;
-      let snapScore = -Infinity;
-      let lastSnap = -1;
+      playUntil(run, 38, opts);
+      let i = 0;
       while (!s.over && s.time < 56) {
         run.step(STEP, autopilotAxis(s, opts));
-        if (cashMomentOk(s)) return { screen: 'play', state: s };
-        if (!plainSnap && playMomentOk(s)) plainSnap = cloneState(s);
-        if (s.time - lastSnap >= 0.25 && !s.over && s.shields >= 1 && s.hitFlash <= 0) {
-          lastSnap = s.time;
-          const gap = nearestNumeralGap(s);
-          const closeness = gap >= 0 ? -Math.abs(gap - 100) : -1000;
-          const q = s.numerals.length * 40 + s.shields * 60 + closeness;
-          if (q > snapScore) {
-            snapScore = q;
-            snap = cloneState(s);
-          }
+        if (i++ % 3) continue;
+        const q = playStillScore(s);
+        if (q > bestScore) {
+          bestScore = q;
+          best = cloneState(s);
         }
       }
-      if (!fallback) fallback = plainSnap || snap;
     }
-    if (fallback) restoreState(run, fallback);
+    if (best) restoreState(run, best);
     return { screen: 'play', state: run.state };
   }
   // 'over': greedy and a bit careless; the run ends by itself at 60 s at the latest

@@ -10,9 +10,10 @@ number × the phase multiplier (plus your combo count), and that number is rebor
 that drifts around the room and keeps turning toward you. Touch one and you lose one of 3 shields. A 9 is worth the
 most and is also the biggest wall.
 
-**The cash-in 0.** A cyan 0 orb appears 6 seconds in (0:54 on the clock), then every 10 seconds, at each phase
-change and one last time at 0:06, but only once at least 2 walls are up. Grab it and every wall in the room
-shatters and pays its value × the multiplier, so the more walls you dare to let pile up, the bigger the cash-in.
+**The cash-in 0.** A cyan 0 orb is due 6 seconds in (0:54 on the clock), then every 10 seconds and one last time
+at 0:06, but it only appears once at least 5 walls are up, so the room always fills first. Grab it and every wall
+in the room shatters and pays its value × the multiplier, plus a pile bonus of 5 × the multiplier for every wall
+beyond the third, so the more walls you dare to let pile up, the bigger the cash-in.
 
 Every 20 seconds the phase goes up: WARM ×1, HOT ×2, OVERFLOW ×3, with bigger numbers and faster, keener walls.
 A wall keeps the colour of the phase it was born in (amber, orange, red-pink), so you can see the room heat up.
@@ -23,13 +24,14 @@ in each phase as three bars. Press Space to run it again.
 - Everything is drawn on a 2D canvas with a hand-made single-stroke neon tube font (`game/src/neonFont.js`).
   The same glyph strokes are the numerals' collision shape. There are no images, fonts or network requests.
 - Colour has one meaning each: amber/orange/red-pink = walls (danger) by the phase they were born in, lime = you
-  and your shields, ice white = orbs not taken yet, cyan = the cash-in 0. The HUD score is orange.
+  and your shields (a star spark in a ring; the shields are crests), ice white = orbs not taken yet and the +N
+  points they pay, cyan = the cash-in 0. The HUD score is orange.
 
 ## Run it
 
 ```sh
 node serve.ts            # then open http://localhost:8080
-node tools/take-screenshots.mjs   # re-render screenshots/ with headless Chrome (seeds 3, 18, 3)
+node tools/take-screenshots.mjs   # re-render screenshots/ with headless Chrome (seeds 3, 16, 16)
 mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts   # build the dossier
 ```
 

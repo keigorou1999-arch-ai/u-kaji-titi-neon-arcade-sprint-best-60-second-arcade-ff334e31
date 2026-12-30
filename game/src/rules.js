@@ -3,7 +3,7 @@
 // Pure simulation: no drawing, no Math.random, no clock.
 
 import { ARENA, RUN_SECONDS, COLORS, PHASES, PLAYER, ORB, CASH, NUMERAL, SHIELDS } from './config.js';
-import { GLYPH_ASPECT, glyphStrokes } from './neonFont.js';
+import { GLYPH_ASPECT, glyphStrokes, measureNeonText } from './neonFont.js';
 
 export const EVENT_GRAB = 1;
 export const EVENT_HIT = 2;
@@ -13,11 +13,14 @@ export const EVENT_EXPIRE = 16;
 /** The cyan 0 was grabbed: every wall on the field was cashed in. */
 export const EVENT_CASH = 32;
 
-const POPUP_COLOR = '#FF5A1F';
 const ORB_MARGIN = 16; // extra gap between an orb and the arena wall
 const ORB_PLAYER_MIN = 120; // orbs never spawn this close to the player
 const ORB_STROKE_GAP = 14; // gap between a fresh orb and any numeral tube
 const MOVING_SPEED = 60; // above this (px/s) the player has a heading, so a new wall is placed behind it
+const BANNER_SIZE = 52; // the CASH IN +N banner's letter height (px)
+const BANNER_RISE = 30; // px/s the banner floats up
+const BANNER_LIFE = 1.3;
+const BANNER_GAP = 70; // banner baseline sits this far above (or below) the player
 
 // ---------------------------------------------------------------- geometry
 
@@ -157,7 +160,7 @@ export function createRun(random) {
   let spawnTimer = 0;
   let lastGrabTime = -Infinity;
   let nextCashAt = CASH.firstAt;
-  let cashDue = false; // a cash orb is owed (schedule or phase change) but had no clear spot or walls yet
+  let cashDue = false; // a cash orb is owed by the schedule but had no clear spot or enough walls yet
   let finalCashDone = false; // the CASH.finalAt orb has been owed
 
   const run = {
@@ -262,16 +265,13 @@ export function createRun(random) {
   }
 
   /**
-   * Keep the cash-orb schedule: first at CASH.firstAt, then every CASH.every seconds, plus one at each
-   * phase change (phaseChanged) and a last one at CASH.finalAt for an end-of-run cash-in. Only one at
-   * a time; an owed orb waits until CASH.minWalls walls are up (nothing to cash otherwise) and a
-   * blocked spawn retries on the next step.
+   * Keep the cash-orb schedule: first at CASH.firstAt, then every CASH.every seconds, and a last one
+   * at CASH.finalAt for an end-of-run cash-in. Only one at a time; an owed orb waits until
+   * CASH.minWalls walls are up (so the room fills before it can be emptied) and a blocked spawn
+   * retries on the next step.
    */
-  function updateCashSchedule(phaseChanged) {
-    if (phaseChanged) {
-      oweCash();
-      nextCashAt = state.time + CASH.every;
-    } else if (state.time >= nextCashAt) {
+  function updateCashSchedule() {
+    if (state.time >= nextCashAt) {
       if (!cashOrbOnField()) cashDue = true;
       nextCashAt += CASH.every;
     }
@@ -295,8 +295,8 @@ export function createRun(random) {
     const until = NUMERAL.bornGrace + 0.3;
     for (let t = 0; t <= until + 1e-9; t += 0.1) {
       path.push({
-        x: clamp(p.x + p.vx * t, ARENA.left + p.r, ARENA.right - p.r),
-        y: clamp(p.y + p.vy * t, ARENA.top + p.r, ARENA.bottom - p.r),
+        x: clamp(p.x + p.vx * t, ARENA.left + PLAYER.edge, ARENA.right - PLAYER.edge),
+        y: clamp(p.y + p.vy * t, ARENA.top + PLAYER.edge, ARENA.bottom - PLAYER.edge),
       });
     }
     return path;
@@ -455,7 +455,10 @@ export function createRun(random) {
     state.effects.push({ kind, x, y, vx, vy, age: 0, life, color, text: text || '' });
   }
 
-  /** Grabbing the cyan 0: every wall shatters and pays value x multiplier. Returns the total paid. */
+  /**
+   * Grabbing the cyan 0: every wall shatters and pays value x multiplier, and every wall beyond
+   * CASH.pileFrom adds CASH.pileBonus x multiplier (letting the room fill pays). Returns the total.
+   */
   function cashIn() {
     const p = state.player;
     let total = 0;
@@ -465,15 +468,33 @@ export function createRun(random) {
       shatter(n, COLORS.cash, 18);
       addEffect('popup', n.x + n.width / 2, n.y + n.height / 2, 0, -40, 0.9, COLORS.cash, '+' + pts);
     }
+    total += Math.max(0, state.numerals.length - CASH.pileFrom) * CASH.pileBonus * state.multiplier;
     state.stats.cashed += state.numerals.length;
     state.stats.cashPoints += total;
     state.numerals.length = 0;
     state.score += total;
     addEffect('burst', p.x, p.y, 0, 0, 0.7, COLORS.cash);
-    // 70 px above the player so the banner never sits under the spark
-    const banner = { kind: 'popup', x: p.x, y: p.y - 70, vx: 0, vy: -30, age: 0, life: 1.3, color: COLORS.cash };
-    state.effects.push({ ...banner, text: `CASH IN +${total}`, size: 52 });
+    const text = `CASH IN +${total}`;
+    state.effects.push({ kind: 'popup', ...bannerSpot(text), vx: 0, vy: -BANNER_RISE, age: 0, life: BANNER_LIFE, color: COLORS.cash, text, size: BANNER_SIZE });
     return total;
+  }
+
+  /**
+   * Where the CASH IN banner starts: BANNER_GAP above the player (never under the spark), or below
+   * it when that would rise into the HUD, and always wholly inside the arena for its whole rise.
+   * y is the text's vertical centre plus half its height (the renderer draws at y - size / 2).
+   */
+  function bannerSpot(text) {
+    const p = state.player;
+    const halfW = measureNeonText(text, BANNER_SIZE) / 2 + 8;
+    const minY = ARENA.top + 8 + BANNER_SIZE + BANNER_RISE * BANNER_LIFE; // top edge after the full rise
+    const maxY = ARENA.bottom - 8;
+    let y = p.y - BANNER_GAP;
+    if (y < minY) y = p.y + BANNER_GAP + BANNER_SIZE;
+    return {
+      x: clamp(p.x, ARENA.left + halfW, ARENA.right - halfW),
+      y: clamp(y, minY, maxY),
+    };
   }
 
   // ------------------------------------------------ step
@@ -505,7 +526,7 @@ export function createRun(random) {
         0,
         -20,
         1.6,
-        COLORS.score,
+        COLORS.phaseHeat[newPhase] || COLORS.score,
         ph.name
       );
       events |= EVENT_PHASE;
@@ -528,18 +549,20 @@ export function createRun(random) {
     p.vy += (ay * PLAYER.speed - p.vy) * k;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
-    if (p.x < ARENA.left + p.r) {
-      p.x = ARENA.left + p.r;
+    // one bound for rules and drawing: the centre stays PLAYER.edge inside, so the ring never clips
+    const e = PLAYER.edge;
+    if (p.x < ARENA.left + e) {
+      p.x = ARENA.left + e;
       if (p.vx < 0) p.vx = 0;
-    } else if (p.x > ARENA.right - p.r) {
-      p.x = ARENA.right - p.r;
+    } else if (p.x > ARENA.right - e) {
+      p.x = ARENA.right - e;
       if (p.vx > 0) p.vx = 0;
     }
-    if (p.y < ARENA.top + p.r) {
-      p.y = ARENA.top + p.r;
+    if (p.y < ARENA.top + e) {
+      p.y = ARENA.top + e;
       if (p.vy < 0) p.vy = 0;
-    } else if (p.y > ARENA.bottom - p.r) {
-      p.y = ARENA.bottom - p.r;
+    } else if (p.y > ARENA.bottom - e) {
+      p.y = ARENA.bottom - e;
       if (p.vy > 0) p.vy = 0;
     }
     p.trail.push({ x: p.x, y: p.y });
@@ -648,7 +671,8 @@ export function createRun(random) {
         if (o.value > state.stats.biggest) state.stats.biggest = o.value;
         if (o.value === 9) state.stats.pointsFromNines += points;
         run.lastGrabValue = o.value;
-        addEffect('popup', o.x, o.y - o.r, 0, -70, 0.9, POPUP_COLOR, '+' + points);
+        // clamped so the +N (34 px tall, rising 63 px) stays below the HUD even for an orb by the top edge
+        addEffect('popup', o.x, Math.max(o.y - o.r, ARENA.top + 104), 0, -70, 0.9, COLORS.points, '+' + points);
         addEffect('ring', o.x, o.y, 0, 0, 0.4, COLORS.loot);
         spawnNumeral(o.value, o.x, o.y);
         events |= EVENT_GRAB;
@@ -656,7 +680,7 @@ export function createRun(random) {
     }
 
     // orb spawning: the phase sets how many value orbs may wait; the cash orb runs on its own clock
-    updateCashSchedule(phaseChanged);
+    updateCashSchedule();
     spawnTimer -= dt;
     if (spawnTimer <= 0) {
       if (valueOrbCount() < PHASES[state.phase].orbs) {
