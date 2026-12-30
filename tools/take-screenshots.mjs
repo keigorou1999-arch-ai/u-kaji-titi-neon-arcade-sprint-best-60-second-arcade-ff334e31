@@ -1,27 +1,28 @@
 // Renders the three judge screenshots from the game's own code with headless Chrome:
 // serves game/ on a local port, opens ?shot=title|play|over, and writes 1280x800 JPEGs to screenshots/.
-// Usage: node tools/take-screenshots.mjs [seed]
+// Usage: node tools/take-screenshots.mjs [titleSeed] [playSeed] [overSeed] [outDir]
+// (one seed sets all three; the committed shots use 3 18 3)
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
-const seed = process.argv[2] ?? '3';
+const [titleSeed = '3', playSeed = '18', overSeed = titleSeed, outArg] = process.argv.slice(2);
 const chrome = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const port = 8097;
 const shots = [
-  ['1-title', 'title'],
-  ['2-play', 'play'],
-  ['3-over', 'over'],
+  ['1-title', 'title', titleSeed],
+  ['2-play', 'play', playSeed],
+  ['3-over', 'over', overSeed],
 ];
 
 const server = spawn(process.execPath, [join(repo, 'serve.ts'), '--port', String(port)], { stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 800));
-const outDir = join(repo, 'screenshots');
+const outDir = outArg ?? join(repo, 'screenshots');
 mkdirSync(outDir, { recursive: true });
 try {
-  for (const [name, scene] of shots) {
+  for (const [name, scene, seed] of shots) {
     const png = join(repo, 'tools', `.${name}.png`);
     execFileSync(chrome, [
       '--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1',

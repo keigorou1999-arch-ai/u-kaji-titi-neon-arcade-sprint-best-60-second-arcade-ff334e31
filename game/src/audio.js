@@ -74,6 +74,12 @@ export function createSound() {
       note(base, 0, 0.14, { type: 'triangle', vol: 0.5 });
       note(base * 1.5, 0.13, 0.24, { type: 'triangle', vol: 0.55 });
     }),
+    /** Cash-in: a rising arpeggio, one step per wall shattered (capped so a full room stays short). */
+    cashIn: safe((walls) => {
+      const n = Math.max(1, Math.min(8, Number(walls) || 1));
+      for (let i = 0; i < n; i++) note(523 * Math.pow(2, i / 5), i * 0.045, 0.12, { type: 'triangle', vol: 0.32 });
+      note(1046, n * 0.045, 0.3, { type: 'sine', vol: 0.4 });
+    }),
     expire: safe(() => {
       note(1760, 0, 0.18, { type: 'sine', vol: 0.18, glide: 1500 });
     }),

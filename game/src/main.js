@@ -6,7 +6,7 @@
 // and sets window.__shotReady.
 import { BEST_KEY, STEP, VIEW } from './config.js';
 import { createRandom } from './random.js';
-import { createRun, EVENT_EXPIRE, EVENT_GRAB, EVENT_HIT, EVENT_OVER, EVENT_PHASE } from './rules.js';
+import { createRun, EVENT_CASH, EVENT_EXPIRE, EVENT_GRAB, EVENT_HIT, EVENT_OVER, EVENT_PHASE } from './rules.js';
 import { autopilotAxis, stageShotRun } from './autopilot.js';
 import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
 import { drawBackdrop, drawHud, drawPlayfield } from './drawPlay.js';
@@ -163,7 +163,12 @@ function runGame() {
     if (events & EVENT_GRAB) sound.grab(run.lastGrabValue);
     if (events & EVENT_HIT) {
       sound.hit();
-      announce(`Hit. ${run.state.shields} shields left.`);
+      const left = run.state.shields;
+      announce(`Hit. ${left} ${left === 1 ? 'shield' : 'shields'} left.`);
+    }
+    if (events & EVENT_CASH) {
+      sound.cashIn(run.state.effects.filter((e) => e.kind === 'popup' && e.age < 0.02).length - 1);
+      announce(`Cash in: ${run.state.score} points so far.`);
     }
     if (events & EVENT_PHASE) sound.phase(run.state.phase);
     if (events & EVENT_EXPIRE) sound.expire();
@@ -208,7 +213,7 @@ function runGame() {
   });
   window.addEventListener('blur', pauseIfPlaying);
 
-  announce('OVERFLOW. Every point you score becomes a wall. Press Space to start.');
+  announce('OVERFLOW. Every point you score becomes a wall that hunts you; grab the 0 to cash them in. Press Space to start.');
   requestAnimationFrame(frame);
 }
 

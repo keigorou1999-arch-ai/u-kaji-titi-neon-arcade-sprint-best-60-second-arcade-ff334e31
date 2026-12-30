@@ -1,7 +1,7 @@
 // OVERFLOW rules: one 60-second run. Pure simulation, no drawing, no Math.random, no clock.
 // Every grabbed orb adds points AND births a giant numeral of that value that drifts around the room.
 
-import { ARENA, RUN_SECONDS, COLORS, PHASES, PLAYER, ORB, NUMERAL, SHIELDS } from './config.js';
+import { ARENA, RUN_SECONDS, COLORS, PHASES, PLAYER, ORB, CASH, NUMERAL, SHIELDS } from './config.js';
 import { GLYPH_ASPECT, glyphStrokes } from './neonFont.js';
 
 export const EVENT_GRAB = 1;
@@ -9,11 +9,14 @@ export const EVENT_HIT = 2;
 export const EVENT_OVER = 4;
 export const EVENT_PHASE = 8;
 export const EVENT_EXPIRE = 16;
+/** The cyan 0 was grabbed: every wall on the field was cashed in. */
+export const EVENT_CASH = 32;
 
 const POPUP_COLOR = '#FF5A1F';
 const ORB_MARGIN = 16; // extra gap between an orb and the arena wall
 const ORB_PLAYER_MIN = 120; // orbs never spawn this close to the player
 const ORB_STROKE_GAP = 14; // gap between a fresh orb and any numeral tube
+const MOVING_SPEED = 60; // above this (px/s) the player has a heading, so a new wall is placed behind it
 
 // ---------------------------------------------------------------- geometry
 
@@ -139,7 +142,7 @@ function freshState() {
     orbs: [],
     numerals: [],
     effects: [],
-    stats: { grabbed: 0, biggest: 0, peakNumerals: 0, hits: 0, pointsFromNines: 0 },
+    stats: { grabbed: 0, biggest: 0, peakNumerals: 0, hits: 0, pointsFromNines: 0, cashed: 0, cashPoints: 0 },
     over: false,
     endReason: null,
     hitFlash: 0,
@@ -152,6 +155,8 @@ export function createRun(random) {
   let nextId = 1;
   let spawnTimer = 0;
   let lastGrabTime = -Infinity;
+  let nextCashAt = CASH.firstAt;
+  let cashDue = false; // a cash orb is owed (schedule or phase change) but had no clear spot yet
 
   const run = {
     state,
@@ -165,6 +170,8 @@ export function createRun(random) {
       nextId = 1;
       spawnTimer = ORB.spawnEvery;
       lastGrabTime = -Infinity;
+      nextCashAt = CASH.firstAt;
+      cashDue = false;
       run.lastGrabValue = 0;
       spawnOrb();
       spawnOrb();
@@ -192,9 +199,8 @@ export function createRun(random) {
     return hi;
   }
 
-  function orbSpotIsClear(x, y) {
+  function orbSpotIsClear(x, y, r) {
     const p = state.player;
-    const r = ORB.r;
     if (Math.hypot(x - p.x, y - p.y) < ORB_PLAYER_MIN) return false;
     for (const o of state.orbs) {
       if (Math.hypot(x - o.x, y - o.y) < o.r + r + 20) return false;
@@ -209,57 +215,150 @@ export function createRun(random) {
     return true;
   }
 
-  function spawnOrb() {
-    const m = ORB.r + ORB_MARGIN;
+  /** A random spot for an orb of radius r that passes orbSpotIsClear, or null after 40 tries. */
+  function findOrbSpot(r) {
+    const m = r + ORB_MARGIN;
     for (let attempt = 0; attempt < 40; attempt++) {
       const x = rng.range(ARENA.left + m, ARENA.right - m);
       const y = rng.range(ARENA.top + m, ARENA.bottom - m);
-      if (!orbSpotIsClear(x, y)) continue;
-      state.orbs.push({ id: nextId++, x, y, r: ORB.r, value: pickValue(), age: 0, life: ORB.life });
-      return true;
+      if (orbSpotIsClear(x, y, r)) return { x, y };
     }
-    return false;
+    return null;
+  }
+
+  function spawnOrb() {
+    const spot = findOrbSpot(ORB.r);
+    if (!spot) return false;
+    state.orbs.push({ id: nextId++, x: spot.x, y: spot.y, r: ORB.r, value: pickValue(), kind: 'value', age: 0, life: ORB.life });
+    return true;
+  }
+
+  function cashOrbOnField() {
+    return state.orbs.find((o) => o.kind === 'cash') || null;
+  }
+
+  /** Value orbs only: the cash orb is a bonus on top of the phase's orb cap. */
+  function valueOrbCount() {
+    let count = 0;
+    for (const o of state.orbs) if (o.kind !== 'cash') count += 1;
+    return count;
+  }
+
+  function spawnCashOrb() {
+    const spot = findOrbSpot(CASH.r);
+    if (!spot) return false;
+    state.orbs.push({ id: nextId++, x: spot.x, y: spot.y, r: CASH.r, value: 0, kind: 'cash', age: 0, life: CASH.life });
+    return true;
+  }
+
+  /**
+   * Keep the cash-orb schedule: first at CASH.firstAt, then every CASH.every seconds, plus one at each
+   * phase change (phaseChanged). Only one at a time; a blocked spawn retries on the next step.
+   */
+  function updateCashSchedule(phaseChanged) {
+    if (phaseChanged) {
+      const existing = cashOrbOnField();
+      if (existing) existing.age = 0; // the new phase still gets a full-life cash orb
+      else cashDue = true;
+      nextCashAt = state.time + CASH.every;
+    } else if (state.time >= nextCashAt) {
+      if (!cashOrbOnField()) cashDue = true;
+      nextCashAt += CASH.every;
+    }
+    if (cashDue && !cashOrbOnField() && spawnCashOrb()) cashDue = false;
   }
 
   // ------------------------------------------------ numerals
 
-  function clearanceOk(value, height, x, y) {
+  /**
+   * Where the player will be during a new wall's warm-up if it keeps going straight: its position now
+   * and every 0.1 s along its current velocity until 0.3 s after the wall turns hot. A wall must clear
+   * this whole path, otherwise running straight through an orb walks you into the wall it births.
+   */
+  function playerPathThroughWarmup() {
     const p = state.player;
-    const need = p.r + (height * NUMERAL.strokeRatio) / 2 + NUMERAL.spawnClearance;
-    const segs = segmentsAt(value, height, x, y);
-    return minDistanceToSegments(p.x, p.y, segs) >= need;
+    const path = [];
+    const until = NUMERAL.bornGrace + 0.3;
+    for (let t = 0; t <= until + 1e-9; t += 0.1) {
+      path.push({
+        x: clamp(p.x + p.vx * t, ARENA.left + p.r, ARENA.right - p.r),
+        y: clamp(p.y + p.vy * t, ARENA.top + p.r, ARENA.bottom - p.r),
+      });
+    }
+    return path;
   }
 
-  function spawnNumeral(value, cx, cy) {
-    const height = numeralHeight(value);
-    const width = height * GLYPH_ASPECT;
+  /** How far (px) a wall at x,y stays clear of the path beyond what it needs; >= 0 means fair. */
+  function spawnSlack(value, height, x, y, path) {
+    const need = state.player.r + (height * NUMERAL.strokeRatio) / 2 + NUMERAL.spawnClearance;
+    const segs = segmentsAt(value, height, x, y);
+    let worst = Infinity;
+    for (const pt of path) worst = Math.min(worst, minDistanceToSegments(pt.x, pt.y, segs) - need);
+    return worst;
+  }
+
+  /**
+   * Which way to search for a clear spot for a new wall. A moving player is about to be where it is
+   * heading, so search behind it; a still player just pushes the wall straight away from itself.
+   */
+  function awayFromPlayer(cx, cy) {
+    const p = state.player;
+    if (Math.hypot(p.vx, p.vy) > MOVING_SPEED) return Math.atan2(-p.vy, -p.vx);
+    return Math.atan2(cy - p.y, cx - p.x);
+  }
+
+  /**
+   * Top-left corner for a new wall near cx,cy that clears the player's path. Searches outward in
+   * rings; if nothing in the room is fully clear, it takes the spot with the most room to spare
+   * rather than dropping the wall on the player.
+   */
+  function findNumeralSpot(value, height, width, cx, cy) {
     const minX = ARENA.left;
     const maxX = ARENA.right - width;
     const minY = ARENA.top;
     const maxY = ARENA.bottom - height;
     const baseX = cx - width / 2;
     const baseY = cy - height / 2;
-    const p = state.player;
-    const away = Math.atan2(cy - p.y, cx - p.x);
-    let fx = clamp(baseX, minX, maxX);
-    let fy = clamp(baseY, minY, maxY);
-    let found = clearanceOk(value, height, fx, fy);
+    const path = playerPathThroughWarmup();
+    const away = awayFromPlayer(cx, cy);
+    let best = { x: clamp(baseX, minX, maxX), y: clamp(baseY, minY, maxY) };
+    let bestSlack = spawnSlack(value, height, best.x, best.y, path);
     const DIRS = 16;
-    for (let radius = 16; !found && radius <= 900; radius += 16) {
-      for (let k = 0; k < DIRS && !found; k++) {
+    for (let radius = 16; bestSlack < 0 && radius <= 900; radius += 16) {
+      for (let k = 0; k < DIRS; k++) {
         // alternate either side of the away-from-player direction
         const off = k === 0 ? 0 : Math.ceil(k / 2) * (k % 2 ? 1 : -1);
         const a = away + (off * Math.PI * 2) / DIRS;
         const x = clamp(baseX + Math.cos(a) * radius, minX, maxX);
         const y = clamp(baseY + Math.sin(a) * radius, minY, maxY);
-        if (clearanceOk(value, height, x, y)) {
-          fx = x;
-          fy = y;
-          found = true;
+        const slack = spawnSlack(value, height, x, y, path);
+        if (slack > bestSlack) {
+          bestSlack = slack;
+          best = { x, y };
+          if (slack >= 0) break;
         }
       }
     }
-    const ang = rng.range(0, Math.PI * 2);
+    return best;
+  }
+
+  /**
+   * A new wall's first heading: random, but never toward the player (within 90 degrees of straight
+   * away), so its warm-up is spent drifting off rather than closing in. Hunting turns it back later.
+   */
+  function initialHeading(x, y, width, height) {
+    const p = state.player;
+    const away = Math.atan2(y + height / 2 - p.y, x + width / 2 - p.x);
+    return away + rng.range(-Math.PI / 2, Math.PI / 2);
+  }
+
+  function spawnNumeral(value, cx, cy) {
+    const height = numeralHeight(value);
+    const width = height * GLYPH_ASPECT;
+    const spot = findNumeralSpot(value, height, width, cx, cy);
+    const fx = spot.x;
+    const fy = spot.y;
+    const ang = initialHeading(fx, fy, width, height);
     const speed = PHASES[state.phase].speed;
     const n = {
       id: nextId++,
@@ -273,6 +372,7 @@ export function createRun(random) {
       age: 0,
       life: numeralLife(value),
       spin: 0,
+      heat: state.phase, // the renderer colours a wall by the phase it was born in
     };
     state.numerals.push(n);
     if (state.numerals.length > state.stats.peakNumerals) state.stats.peakNumerals = state.numerals.length;
@@ -314,6 +414,26 @@ export function createRun(random) {
     state.effects.push({ kind, x, y, vx, vy, age: 0, life, color, text: text || '' });
   }
 
+  /** Grabbing the cyan 0: every wall shatters and pays value x multiplier. Returns the total paid. */
+  function cashIn() {
+    const p = state.player;
+    let total = 0;
+    for (const n of state.numerals) {
+      const pts = n.value * state.multiplier;
+      total += pts;
+      shatter(n, COLORS.cash, 18);
+      addEffect('popup', n.x + n.width / 2, n.y + n.height / 2, 0, -40, 0.9, COLORS.cash, '+' + pts);
+    }
+    state.stats.cashed += state.numerals.length;
+    state.stats.cashPoints += total;
+    state.numerals.length = 0;
+    state.score += total;
+    addEffect('burst', p.x, p.y, 0, 0, 0.7, COLORS.cash);
+    const banner = { kind: 'popup', x: p.x, y: p.y, vx: 0, vy: -30, age: 0, life: 1.3, color: COLORS.cash };
+    state.effects.push({ ...banner, text: `CASH IN +${total}`, size: 52 });
+    return total;
+  }
+
   // ------------------------------------------------ step
 
   function step(dt, axis) {
@@ -325,7 +445,8 @@ export function createRun(random) {
     if (state.time > RUN_SECONDS) state.time = RUN_SECONDS;
     state.timeLeft = Math.max(0, RUN_SECONDS - state.time);
     const newPhase = phaseIndexAt(state.time);
-    if (newPhase !== state.phase) {
+    const phaseChanged = newPhase !== state.phase;
+    if (phaseChanged) {
       state.phase = newPhase;
       const ph = PHASES[newPhase];
       state.multiplier = ph.mult;
@@ -454,6 +575,11 @@ export function createRun(random) {
       }
       if (Math.hypot(o.x - p.x, o.y - p.y) < p.r + o.r) {
         state.orbs.splice(i, 1);
+        if (o.kind === 'cash') {
+          cashIn();
+          events |= EVENT_CASH;
+          continue;
+        }
         if (state.time - lastGrabTime <= ORB.comboWindow) state.combo += 1;
         else state.combo = 0;
         lastGrabTime = state.time;
@@ -470,10 +596,11 @@ export function createRun(random) {
       }
     }
 
-    // orb spawning
+    // orb spawning: the phase sets how many value orbs may wait; the cash orb runs on its own clock
+    updateCashSchedule(phaseChanged);
     spawnTimer -= dt;
     if (spawnTimer <= 0) {
-      if (state.orbs.length < Math.min(ORB.maxOnField + 1, PHASES[state.phase].orbs)) {
+      if (valueOrbCount() < PHASES[state.phase].orbs) {
         spawnTimer = spawnOrb() ? ORB.spawnEvery : 0.1;
       } else {
         spawnTimer = ORB.spawnEvery * 0.5;

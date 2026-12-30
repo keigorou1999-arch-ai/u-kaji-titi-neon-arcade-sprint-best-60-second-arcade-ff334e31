@@ -1,8 +1,15 @@
 // OVERFLOW autopilot: a small look-ahead bot that drives the attract-mode demo and stages screenshots.
 // Deterministic: it reads only the run state (and the run's own seeded random).
 
-import { ARENA, STEP, RUN_SECONDS, PLAYER, NUMERAL } from './config.js';
+import { ARENA, STEP, RUN_SECONDS, PLAYER, NUMERAL, PHASES } from './config.js';
 import { numeralSegments } from './rules.js';
+
+/** The bot cashes in once this many walls are up: fewer would waste the cyan 0. */
+const CASH_IN_MIN_WALLS = 4;
+/** Below CASH_IN_MIN_WALLS the bot still takes a cash orb this close (px), since it costs nothing. */
+const CASH_GRAB_ANYWAY_DIST = 90;
+/** Walls a staged gameplay still should show while the cash orb waits on the floor. */
+const STAGE_CASH_MIN_WALLS = 6;
 
 const DIRS = [];
 for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) DIRS.push({ x, y });
@@ -39,14 +46,29 @@ export function nearestNumeralGap(state, px = state.player.x, py = state.player.
   return best;
 }
 
+function orbWorth(value, greedy) {
+  return greedy ? Math.pow(value, 1.6) : 1 + value * 0.25;
+}
+
+/**
+ * How much the bot wants the cash orb: worth a fat orb per wall once enough walls are up (it clears
+ * the room and pays them all), otherwise nothing unless it is right there anyway.
+ */
+function cashOrbWorth(state, dist, cashWalls, greedy) {
+  const walls = state.numerals.length;
+  if (walls >= cashWalls) return orbWorth(9, greedy) * (walls / 2);
+  return dist < CASH_GRAB_ANYWAY_DIST ? orbWorth(1, greedy) : 0;
+}
+
 /**
  * Pick one of 9 directions by simulating ~horizon seconds ahead.
- * opts: {greedy:boolean, margin:px, horizon:s}
+ * opts: {greedy:boolean, margin:px, horizon:s, cashWalls:walls needed before chasing the cash orb}
  */
 export function autopilotAxis(state, opts = {}) {
   const greedy = !!opts.greedy;
   const margin = opts.margin != null ? opts.margin : 26;
   const horizon = opts.horizon != null ? opts.horizon : 0.5;
+  const cashWalls = opts.cashWalls != null ? opts.cashWalls : CASH_IN_MIN_WALLS;
   const samples = 6;
   const p = state.player;
 
@@ -71,7 +93,8 @@ export function autopilotAxis(state, opts = {}) {
     // avoid orbs sitting right against a tube
     const gap = nearestNumeralGap(state, o.x, o.y);
     if (gap < 6) continue;
-    const valueTerm = greedy ? Math.pow(o.value, 1.6) : 1 + o.value * 0.25;
+    const valueTerm = o.kind === 'cash' ? cashOrbWorth(state, d, cashWalls, greedy) : orbWorth(o.value, greedy);
+    if (valueTerm <= 0) continue;
     const s = valueTerm / (d + 140);
     if (s > targetScore) {
       targetScore = s;
@@ -158,11 +181,19 @@ function restoreState(run, snap) {
   Object.assign(s, snap);
 }
 
-function playMomentOk(s) {
-  if (s.over || s.shields < 2 || s.numerals.length < 7) return false;
+function playMomentOk(s, minWalls = 7) {
+  if (s.over || s.shields < 2 || s.numerals.length < minWalls) return false;
   if (s.player.invuln > 0 || s.hitFlash > 0) return false;
   const gap = nearestNumeralGap(s);
   return gap >= 60 && gap <= 140;
+}
+
+/** The best gameplay still: OVERFLOW, a full room, the cyan 0 waiting, and the player safe but close. */
+function cashMomentOk(s) {
+  const overflowPhase = PHASES.length - 1;
+  if (s.phase !== overflowPhase) return false;
+  if (!s.orbs.some((o) => o.kind === 'cash')) return false;
+  return playMomentOk(s, STAGE_CASH_MIN_WALLS);
 }
 
 /**
@@ -173,7 +204,8 @@ export function stageShotRun(name, run, random) {
   run.reset(random);
   const s = run.state;
   if (name === 'title') {
-    const opts = { greedy: true, margin: 30 };
+    // no cash-ins here: they would empty the room the logo is meant to sit in front of
+    const opts = { greedy: true, margin: 30, cashWalls: Infinity };
     playUntil(run, 44, opts);
     // make sure the room looks full of BIG numerals behind the logo (OVERFLOW phase): wait for 7+, else keep the fullest moment
     let snap = null;
@@ -192,16 +224,20 @@ export function stageShotRun(name, run, random) {
   }
   if (name === 'play') {
     // Late in the run (OVERFLOW phase, x3): the room is crowded, so the still shows the real pressure.
-    const opts = { greedy: true, margin: 34 };
+    // The bot leaves the cash orb alone here so the room keeps filling while the cyan 0 waits.
+    const opts = { greedy: true, margin: 34, cashWalls: Infinity };
+    // from 44 s some walls are OVERFLOW-born, so the still shows all three heats of the run
     playUntil(run, 44, opts);
-    if (playMomentOk(s)) return { screen: 'play', state: s };
-    // keep going until a tense-but-safe moment; remember the closest fallback
+    if (cashMomentOk(s)) return { screen: 'play', state: s };
+    // Prefer a cash moment; else the first plain tense-but-safe moment; else the closest fallback.
+    let plainSnap = null;
     let snap = null;
     let snapScore = -Infinity;
     let lastSnap = -1;
     while (!s.over && s.time < 56) {
       run.step(STEP, autopilotAxis(s, opts));
-      if (playMomentOk(s)) return { screen: 'play', state: s };
+      if (cashMomentOk(s)) return { screen: 'play', state: s };
+      if (!plainSnap && playMomentOk(s)) plainSnap = cloneState(s);
       if (s.time - lastSnap >= 0.25 && !s.over && s.shields >= 1 && s.hitFlash <= 0) {
         lastSnap = s.time;
         const gap = nearestNumeralGap(s);
@@ -213,7 +249,7 @@ export function stageShotRun(name, run, random) {
         }
       }
     }
-    if (snap) restoreState(run, snap);
+    if (plainSnap || snap) restoreState(run, plainSnap || snap);
     return { screen: 'play', state: run.state };
   }
   // 'over': greedy and a bit careless; the run ends by itself at 60 s at the latest
