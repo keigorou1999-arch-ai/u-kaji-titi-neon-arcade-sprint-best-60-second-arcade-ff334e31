@@ -1,19 +1,19 @@
 // Game loop: title -> one 60 s run -> TIME UP or CRUSHED -> Space runs it again. Input is read every
-// frame, the run advances in fixed 1/60 s steps, and the screen (title/play/paused/over) is painted. The title screen is an attract mode:
-// a demo run steered by the autopilot fills the room with numerals behind the logo.
+// frame, the run advances in fixed 1/60 s steps, and the screen (title/play/paused/over) is painted. The title screen is a still card
+// over a calm floor; a demo run steered by the autopilot keeps ticking behind it, unseen.
 //
 // ?seed=N fixes the run. ?shot=title|play|over stages that scene for a screenshot, paints it twice
 // and sets window.__shotReady.
 import { BEST_KEY, STEP, VIEW } from './config.js';
-import { createRandom } from './random.js';
 import { createRun, EVENT_CASH, EVENT_EXPIRE, EVENT_GRAB, EVENT_HIT, EVENT_OVER, EVENT_PHASE } from './rules.js';
+import { createRandom } from './random.js';
 import { autopilotAxis, stageShotRun } from './autopilot.js';
 import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
 import { drawBackdrop, drawHud, drawPlayfield } from './drawPlay.js';
 import { drawGameOver, drawPaused, drawTitle } from './screens.js';
 import { createSound } from './audio.js';
 
-const SCREEN_TITLE = 'title'; // 60s, 3 shields > TIME UP|CRUSHED > Space restarts
+const SCREEN_TITLE = 'title'; // 60s, arrows, score HUD > TIME UP|CRUSHED > Space restarts
 const SCREEN_PLAY = 'play';
 const SCREEN_PAUSED = 'paused';
 const SCREEN_OVER = 'over';

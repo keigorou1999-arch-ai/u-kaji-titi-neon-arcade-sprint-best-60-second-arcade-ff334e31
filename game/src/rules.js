@@ -271,7 +271,8 @@ export function createRun(random) {
    * retries on the next step.
    */
   function updateCashSchedule() {
-    if (state.time >= nextCashAt) {
+    // Once the last one (finalAt) is owed, the 10-second beat stops: 0:06 really is the last 0.
+    if (!finalCashDone && state.time >= nextCashAt) {
       if (!cashOrbOnField()) cashDue = true;
       nextCashAt += CASH.every;
     }

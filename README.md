@@ -8,7 +8,8 @@
 arcade game. Steer a lime spark with the arrow keys and grab solid white orbs numbered 1 to 9. Each grab pays that
 number × the phase multiplier (plus your combo count), and that number is reborn as a giant bent-glass neon numeral
 that drifts around the room and keeps turning toward you. Touch one and you lose one of 3 shields. A 9 is worth the
-most and is also the biggest wall.
+most and is also the biggest wall: a wall stands 80 + 22 × its number px tall (a 1 is 102 px, a 9 is 278 px) and
+burns out after 9 + its number seconds.
 
 **The cash-in 0.** A cyan 0 orb is due 6 seconds in (0:54 on the clock), then every 10 seconds and one last time
 at 0:06. Until 0:06 it only appears once at least 5 walls are up, so the room always fills first; the last one
@@ -22,12 +23,13 @@ A wall keeps the colour of the phase it was born in (amber, orange, red-pink), s
 The run ends at 0:00 (TIME UP) or when your shields run out (CRUSHED). The end screen shows the points you made
 in each phase as three bars. Press Space to run it again.
 
-- Controls: arrow keys or WASD to move, Space / Enter / click to start and restart, P or Esc to pause (P, Esc or Space resumes).
+- Controls: arrow keys or WASD to move, Space / Enter / click to start and restart, P or Esc to pause (P, Esc, Space, Enter or a click resumes).
 - Everything is drawn on a 2D canvas with a hand-made single-stroke neon tube font (`game/src/neonFont.js`).
   The same glyph strokes are the numerals' collision shape. There are no images, fonts or network requests.
-- Colour has one meaning each: amber/orange/red-pink = walls (danger) by the phase they were born in, lime = you
-  and your shields (a star spark in a ring; the shields are crests), ice white = orbs not taken yet, the +N
-  points they pay and the HUD score, cyan = the cash-in 0, hurt red = a hit and a lost shield (cracked crest).
+- Colour, in play: amber/orange/red-pink = walls (danger) by the phase they were born in (the OVERFLOW name takes
+  the last phase's red-pink), lime = you and your shields (a star spark in a ring; the shields are crests), ice
+  white = orbs not taken yet, the +N points they pay and every score, cyan = the cash-in 0, grey = a lost shield
+  (cracked crest), hurt red = the hit flash and the last 10 seconds on the clock.
 
 ## Run it
 

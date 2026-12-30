@@ -6,7 +6,7 @@ import { numeralSegments } from './rules.js';
 import { ORB_DRAW_SCALE, CASH_TICK_OUT } from './drawPlay.js';
 
 /** The bot cashes in once this many walls are up: fewer would waste the cyan 0. */
-const CASH_IN_MIN_WALLS = 5;
+const CASH_IN_MIN_WALLS = 5; // demo bot: let 5 walls hunt you, then grab the 0
 /** Below CASH_IN_MIN_WALLS the bot still takes a cash orb this close (px), since it costs nothing. */
 const CASH_GRAB_ANYWAY_DIST = 90;
 /** With this little time left the bot cashes in any 2+ walls: nothing later will pay them. */

@@ -29,97 +29,119 @@ export function drawPlayfield(ctx, state, now) {
 export function drawHud(ctx, state, now) {
   if (!state) return;
   const phase = phaseIndex(state.phase);
+  const heat = heatColor(phase);
 
-  // Left: score in ice white (points colour, never a wall heat) under a small SCORE label.
-  drawNeonText(ctx, 'SCORE', 38, HUD_TOP, HUD_LABEL, HUD_LABEL_COLOR, HUD_LABEL_OPTS);
-  const scoreW = drawNeonText(ctx, String(state.score | 0), 36, HUD_TOP + HUD_LABEL + 4, 44, COLORS.points, {
-    weight: 0.18,
-    tracking: 0.14,
-    glow: 0.7,
-  });
-  // Combo sits right after the score (the clock and phase word fill the middle, shields the right).
-  if (state.combo > 1) {
-    const label = `COMBO ${state.combo}`;
-    const size = 30;
-    const cx = Math.min(36 + scoreW + 24, 420 - measureNeonText(label, size, { tracking: 0.16 }));
-    drawNeonText(ctx, label, cx, HUD_TOP + 34, size, COLORS.loot, { weight: 0.16, tracking: 0.16, glow: 0.8 });
-  }
-
-  // Centre: time left.
+  // Centre: clock + phase word as one group, the phase bar right under it at the same width.
   const left = Math.max(0, state.timeLeft != null ? state.timeLeft : RUN_SECONDS - (state.time || 0));
   const urgent = left < 10 && !state.over;
   let tAlpha = 1;
   if (urgent) tAlpha = 0.6 + 0.4 * (0.5 + 0.5 * Math.cos(left * TAU));
-  drawNeonText(ctx, formatTime(left), 520, HUD_TOP, 50, urgent ? COLORS.hurt : COLORS.loot, {
-    align: 'center',
-    alpha: tAlpha,
-    weight: 0.17,
-    tracking: 0.16,
-  });
-
-  // The difficulty, said in one big word beside the clock, in that phase's heat colour.
   const ph = PHASES[phase] || PHASES[0];
-  drawNeonText(ctx, `${ph.name} x${ph.mult}`, 606, HUD_TOP + 2, 46, heatColor(phase), {
-    align: 'left',
-    weight: 0.18,
+  const clockText = formatTime(left);
+  const phaseText = `${ph.name} x${ph.mult}`;
+  const clockOpts = { weight: 0.19, tracking: 0.12, alpha: tAlpha };
+  const phaseOpts = { weight: 0.19, tracking: 0.1, glow: 1 };
+  const clockW = measureNeonText(clockText, CLOCK_H, clockOpts);
+  // Group width uses the widest phase word so the clock and bar do not jump between phases.
+  const nameW = Math.max(...PHASES.map((p) => measureNeonText(`${p.name} x${p.mult}`, PHASE_H, phaseOpts)));
+  const groupW = clockW + CENTRE_GAP + nameW;
+  const gx = HUD_CENTRE - groupW / 2;
+
+
+  // Left: the score number itself is the biggest thing in the band (ice white, never a wall heat);
+  // a small SCORE label and the combo stack to its right, shrinking only if a long score would push
+  // them into the clock group.
+  const scoreText = String(state.score | 0);
+  const scoreW = drawNeonText(ctx, scoreText, HUD_LEFT, HUD_TOP, SCORE_H, COLORS.points, {
+    weight: 0.2,
     tracking: 0.12,
-    glow: 1,
+    glow: 0.8,
   });
+  const sideX = HUD_LEFT + scoreW + 18;
+  const room = gx - 16 - sideX;
+  drawNeonText(ctx, 'SCORE', sideX, HUD_TOP + 1, HUD_LABEL, HUD_LABEL_COLOR, HUD_LABEL_OPTS);
+  if (state.combo > 1) {
+    const comboText = `COMBO ${state.combo}`;
+    const comboOpts = { weight: 0.19, tracking: 0.12, glow: 0.8 };
+    const fullW = measureNeonText(comboText, COMBO_H, comboOpts);
+    const ch = fullW > room ? Math.max(20, COMBO_H * (room / fullW)) : COMBO_H;
+    drawNeonText(ctx, comboText, sideX, HUD_TOP + SCORE_H - ch, ch, COLORS.loot, comboOpts);
+  }
 
-  drawPhaseBar(ctx, state, phase);
+  drawNeonText(ctx, clockText, gx, HUD_TOP - 2, CLOCK_H, urgent ? COLORS.hurt : COLORS.loot, clockOpts);
+  drawNeonText(ctx, phaseText, gx + clockW + CENTRE_GAP, HUD_TOP + (CLOCK_H - PHASE_H) - 2, PHASE_H, heat, phaseOpts);
+  drawPhaseBar(ctx, state, phase, gx, groupW);
 
-  // Right: SHIELDS label over lime shield crests; a lost one is a cracked, dim hurt-red outline.
-  const right = 1242;
-  drawNeonText(ctx, 'SHIELDS', right, HUD_TOP, HUD_LABEL, HUD_LABEL_COLOR, { ...HUD_LABEL_OPTS, align: 'right' });
-  const pipR = 23;
-  const pipGap = 54;
+  // Right: shield crests (lime = still yours, grey cracked = lost). No label: three crests that
+  // break one by one read as lives on their own.
   const total = Math.max(1, SHIELDS | 0 || 3);
   const shields = state.shields | 0;
   for (let i = 0; i < total; i++) {
-    const px = right - pipR * 0.8 - (total - 1 - i) * pipGap;
-    drawPip(ctx, px, HUD_TOP + HUD_LABEL + 4 + pipR * 0.85, pipR, i < shields);
+    const px = HUD_RIGHT - PIP_R * 0.8 - (total - 1 - i) * PIP_GAP;
+    drawPip(ctx, px, PIP_Y, PIP_R, i < shields);
   }
 }
 
-// HUD labels: 28 px so they still read (~8 px) on a 382 px wide thumbnail; HUD_TOP keeps the band
-// off the canvas top edge.
+// HUD layout (band y 0..ARENA.top). Sizes are picked so that on a 382 px wide thumbnail (x0.3) the
+// score reads ~20 px, clock / phase word ~15 px, combo ~10 px and the phase bar ~5-6 px thick.
 const HUD_TOP = 10;
-const HUD_LABEL = 28;
+const HUD_LEFT = 34;
+const HUD_RIGHT = 1244;
+const HUD_CENTRE = 640;
+const SCORE_H = 68;
+const COMBO_H = 33;
+const CLOCK_H = 52;
+const PHASE_H = 46;
+const CENTRE_GAP = 22;
+const HUD_LABEL = 26;
 const HUD_LABEL_COLOR = '#D2CAE6';
-const HUD_LABEL_OPTS = { weight: 0.19, tracking: 0.14, glow: 0.3 };
+const HUD_LABEL_OPTS = { weight: 0.2, tracking: 0.14, glow: 0.3 };
+const PIP_R = 32;
+const PIP_GAP = 70;
+const PIP_Y = HUD_TOP + PIP_R * 0.9;
+const BAR_Y = 65;
+const BAR_H = 20;
 
-/** Three segments, one per phase, each in its own heat colour; the live one is lit and filling. */
-function drawPhaseBar(ctx, state, phase) {
-  const barX = 400;
-  const barW = 480;
-  const barY = 66;
-  const barH = 16;
+/**
+ * Run-progress bar under the clock: three segments (WARM / HOT / OVERFLOW) in their heat colours.
+ * Spent phases are solid, the live one fills to "now" in full heat with a bright outline, future
+ * ones are a faint preview; a white tick marks the exact moment of the run.
+ */
+function drawPhaseBar(ctx, state, phase, barX, barW) {
+  const barY = BAR_Y;
+  const barH = BAR_H;
   const seg = barW / PHASES.length;
   const frac = clamp01((state.time || 0) / RUN_SECONDS);
   const fx = barX + frac * barW;
   ctx.save();
+  // Dark tray so the whole bar reads as one object even where segments are faint.
+  ctx.fillStyle = COLORS.inkLift;
+  ctx.fillRect(barX - 3, barY - 3, barW + 6, barH + 6);
   for (let i = 0; i < PHASES.length; i++) {
     const x0 = barX + i * seg + (i ? 3 : 0);
     const x1 = barX + (i + 1) * seg - (i < PHASES.length - 1 ? 3 : 0);
     const color = heatColor(i);
     const lit = i === phase;
-    // Track: every segment shows its heat, dimly, so the escalation reads before you get there.
-    // Spent and future segments stay dim; only the live one is bright, outlined and filling.
-    // Spent segments stay full so the bar reads as "how far through the run".
     ctx.fillStyle = color;
-    ctx.globalAlpha = lit ? 0.4 : i < phase ? 0.8 : 0.3;
+    ctx.globalAlpha = i < phase ? 0.85 : lit ? 0.34 : 0.2;
     ctx.fillRect(x0, barY, x1 - x0, barH);
     if (lit) {
       ctx.globalAlpha = 1;
       ctx.shadowColor = color;
-      ctx.shadowBlur = 12;
+      ctx.shadowBlur = 14;
       if (fx > x0) ctx.fillRect(x0, barY, Math.min(fx, x1) - x0, barH);
+      ctx.shadowBlur = 0;
       ctx.strokeStyle = color;
       ctx.lineWidth = 3;
       ctx.strokeRect(x0 - 1.5, barY - 1.5, x1 - x0 + 3, barH + 3);
-      ctx.shadowBlur = 0;
     }
   }
+  // "Now" tick.
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = COLORS.points;
+  ctx.shadowColor = COLORS.points;
+  ctx.shadowBlur = 8;
+  ctx.fillRect(Math.round(fx) - 2, barY - 4, 4, barH + 8);
   ctx.restore();
 }
 
@@ -592,21 +614,28 @@ function drawPip(ctx, x, y, r, lit) {
     ctx.fill();
     ctx.shadowBlur = 0;
   } else {
-    // Lost: a faint red wash, a dim hurt-red outline and a zigzag crack down the middle.
-    ctx.fillStyle = withRgbaAlpha(HURT, 0.14);
+    // Lost: a grey (dim) outline broken by a zigzag crack; no red, so it never reads as a hazard.
+    ctx.fillStyle = withRgbaAlpha(LOST, 0.12);
     ctx.fill();
-    ctx.strokeStyle = HURT;
-    ctx.globalAlpha = 0.75;
+    ctx.strokeStyle = LOST;
     ctx.lineWidth = 4;
     ctx.stroke();
-    ctx.globalAlpha = 0.9;
-    ctx.lineWidth = 4;
+    const crack = () => {
+      ctx.beginPath();
+      ctx.moveTo(x + r * 0.12, y - r * 0.95);
+      ctx.lineTo(x - r * 0.22, y - r * 0.3);
+      ctx.lineTo(x + r * 0.2, y + r * 0.1);
+      ctx.lineTo(x - r * 0.1, y + r * 1.05);
+    };
     ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(x + r * 0.12, y - r * 0.85);
-    ctx.lineTo(x - r * 0.22, y - r * 0.3);
-    ctx.lineTo(x + r * 0.2, y + r * 0.1);
-    ctx.lineTo(x - r * 0.1, y + r * 0.6);
+    // Split the crest: an ink gap through the outline, then a thin grey crack line inside it.
+    crack();
+    ctx.strokeStyle = COLORS.ink;
+    ctx.lineWidth = 8;
+    ctx.stroke();
+    crack();
+    ctx.strokeStyle = LOST;
+    ctx.lineWidth = 2.5;
     ctx.stroke();
   }
   ctx.restore();
@@ -671,4 +700,4 @@ const ARENA_W = ARENA.right - ARENA.left;
 const ARENA_H = ARENA.bottom - ARENA.top;
 const LEDGER_GAP = 40;
 const ORB_HALO = 4; // px of solid ink around every orb
-const HURT = COLORS.hurt || '#FF2E55';
+const LOST = '#8C8499'; // a touch lighter than COLORS.dim so the lost crest still shows on ink
