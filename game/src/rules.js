@@ -6,7 +6,7 @@
 import { ARENA, RUN_SECONDS, COLORS, PHASES, PLAYER, ORB, CASH, NUMERAL, SHIELDS } from './config.js';
 import { GLYPH_ASPECT, glyphStrokes, measureNeonText } from './neonFont.js';
 
-export const EVENT_GRAB = 1; // grab n: +n x mult, n hunts you as an 80+22n px wall; 3 shields
+export const EVENT_GRAB = 1; // grab n: +n x mult+combo; n hunts you as a wall; 3 shields
 export const EVENT_HIT = 2;
 export const EVENT_OVER = 4;
 export const EVENT_PHASE = 8;

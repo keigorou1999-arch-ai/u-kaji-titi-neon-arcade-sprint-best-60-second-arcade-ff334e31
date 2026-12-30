@@ -1,9 +1,10 @@
 // Demo bot for the title screen and screenshots: grabs orbs, dodges the numerals they become, and
 // grabs the 0 once 5+ walls are worth cashing. Deterministic: reads only the run state and its seed.
 
-import { ARENA, STEP, RUN_SECONDS, PLAYER, NUMERAL } from './config.js';
-import { numeralSegments } from './rules.js';
+import { ARENA, STEP, PLAYER, NUMERAL, COLORS } from './config.js';
+import { numeralSegments, EVENT_CASH } from './rules.js';
 import { ORB_DRAW_SCALE, CASH_TICK_OUT } from './drawPlay.js';
+import { measureNeonText } from './neonFont.js';
 
 /** The bot cashes in once this many walls are up: fewer would waste the cyan 0. */
 const CASH_IN_MIN_WALLS = 5; // demo bot: let 5 walls hunt you, then grab the 0
@@ -11,16 +12,39 @@ const CASH_IN_MIN_WALLS = 5; // demo bot: let 5 walls hunt you, then grab the 0
 const CASH_GRAB_ANYWAY_DIST = 90;
 /** With this little time left the bot cashes in any 2+ walls: the buzzer would pay them without the pile bonus. */
 const CASH_LATE_SECONDS = 6;
+/** Target worth of the late cash orb: far above any value orb (a greedy 9 is ~34), so it always wins. */
+const CASH_LATE_WORTH = 1e6;
+/** While chasing the late cash orb: wall margin (px) and pull toward it (score per horizon's run of progress). */
+const LATE_CASH_MARGIN = 8;
+const LATE_CASH_PULL = 900;
 /** The bot keeps this far (px) off the arena edge when it can, at EDGE_PENALTY score per px inside. */
 const EDGE_ZONE = 50;
 const EDGE_PENALTY = 0.8;
-/** Bots for the staged gameplay still; every take is scored and the best frame of all is kept. */
+/**
+ * Bots for the staged gameplay still and the result screen. Each take is one whole run from its own
+ * fresh random; the gameplay still is the best frame of all takes, and the result screen is that same
+ * take played on to the end, so the two screenshots show one run.
+ */
 const PLAY_TAKES = [
-  { greedy: true, margin: 34, cashWalls: Infinity },
-  { greedy: true, margin: 12, cashWalls: Infinity },
-  { greedy: true, margin: 46, cashWalls: Infinity },
-  { greedy: false, margin: 20, cashWalls: Infinity },
+  { greedy: true, margin: 26 },
+  { greedy: true, margin: 34, cashWalls: 6 },
+  { greedy: true, margin: 14, cashWalls: 4 },
+  { greedy: true, margin: 40, cashWalls: 7 },
+  { greedy: false, margin: 20 },
+  { greedy: true, margin: 20, cashWalls: 5, horizon: 0.4 },
 ];
+/** The gameplay still is taken this long (s) after a cash-in: shards, CASH IN +N and the walls' +N still bright. */
+const CASH_SHOT_FROM = 0.2;
+const CASH_SHOT_TO = 0.7;
+/** A wall born after the cash-in counts as up in the still once it is this old (s): drawn at about half strength. */
+const CASH_SHOT_WALL_AGE = 0.25;
+/** A cash-in frame always wins over a plain frame (playStillScore) by this much. */
+const CASH_SHOT_BONUS = 10000;
+/**
+ * Off: blind judges preferred the plain still (a room full of heat-coloured walls with the cyan 0
+ * waiting) over the just-after-a-cash-in still, whose thin +N chips cluttered the 382px thumbnail.
+ */
+const PLAY_STILL_AFTER_CASH = false;
 
 const DIRS = [];
 for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) DIRS.push({ x, y });
@@ -67,9 +91,12 @@ function orbWorth(value, greedy) {
  */
 function cashOrbWorth(state, dist, cashWalls, greedy) {
   const walls = state.numerals.length;
-  // in the last seconds there is no later cash-in to save the walls for
-  const need = Number.isFinite(cashWalls) && state.timeLeft < CASH_LATE_SECONDS ? Math.min(cashWalls, 2) : cashWalls;
-  if (walls >= need) return orbWorth(9, greedy) * (walls / 2);
+  // In the last seconds there is no later cash-in to save the walls for: with 2+ walls up the last 0
+  // beats any value orb, however close (CASH_LATE_WORTH outweighs a 9 at the bot's feet).
+  if (Number.isFinite(cashWalls) && state.timeLeft <= CASH_LATE_SECONDS && walls >= Math.min(cashWalls, 2)) {
+    return CASH_LATE_WORTH;
+  }
+  if (walls >= cashWalls) return orbWorth(9, greedy) * (walls / 2);
   return dist < CASH_GRAB_ANYWAY_DIST ? orbWorth(1, greedy) : 0;
 }
 
@@ -79,7 +106,7 @@ function cashOrbWorth(state, dist, cashWalls, greedy) {
  */
 export function autopilotAxis(state, opts = {}) {
   const greedy = !!opts.greedy;
-  const margin = opts.margin != null ? opts.margin : 26;
+  let margin = opts.margin != null ? opts.margin : 26;
   const horizon = opts.horizon != null ? opts.horizon : 0.5;
   const cashWalls = opts.cashWalls != null ? opts.cashWalls : CASH_IN_MIN_WALLS;
   const samples = 6;
@@ -99,21 +126,27 @@ export function autopilotAxis(state, opts = {}) {
   // choose a target orb
   let target = null;
   let targetScore = -Infinity;
+  let targetWorth = 0;
   for (const o of state.orbs) {
     const d = Math.hypot(o.x - p.x, o.y - p.y);
     const lifeLeft = o.life - o.age;
     if (lifeLeft * PLAYER.speed < d * 0.9) continue; // will vanish before we get there
-    // avoid orbs sitting right against a tube
-    const gap = nearestNumeralGap(state, o.x, o.y);
-    if (gap < 6) continue;
     const valueTerm = o.kind === 'cash' ? cashOrbWorth(state, d, cashWalls, greedy) : orbWorth(o.value, greedy);
+    // avoid orbs sitting right against a tube (not the late 0: the walls drift off it, so keep heading there)
+    if (valueTerm < CASH_LATE_WORTH && nearestNumeralGap(state, o.x, o.y) < 6) continue;
     if (valueTerm <= 0) continue;
     const s = valueTerm / (d + 140);
     if (s > targetScore) {
       targetScore = s;
       target = o;
+      targetWorth = valueTerm;
     }
   }
+  // Chasing the late 0, the bot squeezes past walls (smaller margin) and pulls harder toward it: a
+  // shield lost now costs less than the cash-in it would miss. Touching a wall is still avoided.
+  const lateCash = targetWorth >= CASH_LATE_WORTH;
+  if (lateCash) margin = Math.min(margin, LATE_CASH_MARGIN);
+  const pull = lateCash ? LATE_CASH_PULL : 300;
   const tx = target ? target.x : (ARENA.left + ARENA.right) / 2;
   const ty = target ? target.y : (ARENA.top + ARENA.bottom) / 2;
   const d0 = Math.hypot(tx - p.x, ty - p.y);
@@ -168,7 +201,7 @@ export function autopilotAxis(state, opts = {}) {
       if (dt < closest) closest = dt;
     }
     // reward progress toward the target, and reaching it (touching it with the drawn ring) in full
-    score += ((d0 - closest) / (PLAYER.speed * horizon)) * (target ? 300 : 60);
+    score += ((d0 - closest) / (PLAYER.speed * horizon)) * (target ? pull : 60);
     if (target && closest < grabReach) score += 300;
     // mild dislike of hugging the arena edge, but not on the way to an orb that sits by the edge
     const wall = Math.min(x - ARENA.left, ARENA.right - x, y - ARENA.top, ARENA.bottom - y);
@@ -284,13 +317,108 @@ function orbsOnWalls(s) {
 }
 
 /**
- * Reset the run and play it forward with the autopilot to stage a screenshot.
- * name: 'title' | 'play' | 'over'. Returns {screen, state}.
+ * How good a frame just after a cash-in is as the gameplay still, or -Infinity if unusable. since is
+ * seconds since the 0 was grabbed. Wants: HOT or OVERFLOW, the cyan shards and the walls' +N still
+ * bright, new walls already up (a room emptied to nothing reads as a dead moment), the CASH IN banner
+ * and any phase name clear of the player, several orbs, and the player away from the edges.
  */
-export function stageShotRun(name, run, random) {
-  run.reset(random);
+function cashStillScore(s, since) {
+  if (s.over || s.shields < 1 || s.player.invuln > 0 || s.hitFlash > 0 || s.phase < 1) return -Infinity;
+  if (s.numerals.length < 1) return -Infinity;
+  const p = s.player;
+  const fx = Math.abs(p.x - (ARENA.left + ARENA.right) / 2) / ((ARENA.right - ARENA.left) / 2);
+  const fy = Math.abs(p.y - (ARENA.top + ARENA.bottom) / 2) / ((ARENA.bottom - ARENA.top) / 2);
+  if (fx > 0.8 || fy > 0.8) return -Infinity;
+  if (nearestNumeralGap(s) < 12) return -Infinity;
+  let banner = null;
+  let wallPopups = 0;
+  for (const e of s.effects) {
+    if (e.kind !== 'popup') continue;
+    const text = e.text || '';
+    if (text.startsWith('+')) {
+      if (e.color === COLORS.cash) wallPopups += 1; // a cashed wall's +N (a grab's +N is white)
+      continue;
+    }
+    // the only big word wanted is CASH IN +N: a phase name on top of it reads as a jumble
+    if (!text.startsWith('CASH IN')) return -Infinity;
+    banner = e;
+  }
+  if (!banner) return -Infinity;
+  // the banner's box (as drawn: centred on x, top at y - size / 2) must not sit on the player's ring,
+  // and orbs drawn across it hide the number
+  const size = banner.size || 34;
+  const box = {
+    l: banner.x - measureNeonText(banner.text, size, { weight: 0.13 }) / 2 - 6,
+    r: banner.x + measureNeonText(banner.text, size, { weight: 0.13 }) / 2 + 6,
+    t: banner.y - size / 2 - 6,
+    b: banner.y + size / 2 + 6,
+  };
+  const boxGap = (x, y) => Math.hypot(x - Math.max(box.l, Math.min(x, box.r)), y - Math.max(box.t, Math.min(y, box.b)));
+  if (boxGap(p.x, p.y) < p.r * 2 + 12) return -Infinity;
+  let q = 0;
+  for (const o of s.orbs) if (boxGap(o.x, o.y) < o.r * ORB_DRAW_SCALE) q -= 400;
+  // The effects fade with time since the 0 (so earlier is better), while a new wall brightens over its
+  // warm-up (drawn at 0.3..1 of full): a wall counts as up once it is CASH_SHOT_WALL_AGE old.
+  const up = s.numerals.filter((n) => n.age >= CASH_SHOT_WALL_AGE);
+  if (up.length < 1) return -Infinity;
+  q += -(fx + fy) * 150 - since * 1400;
+  q += Math.min(up.length, 3) * 500;
+  for (const n of up.slice(0, 3)) q += Math.min(1, n.age / NUMERAL.bornGrace) * 300;
+  q += Math.min(wallPopups, 8) * 40;
+  q += Math.min(s.orbs.filter((o) => o.kind !== 'cash').length, 4) * 40;
+  q -= orbsOnWalls(s) * 150;
+  q += Math.min(Number.parseInt(banner.text.slice(9), 10) || 0, 300);
+  return q;
+}
+
+/** Restart the run for take `take` (its own fresh random) and play it for `steps` steps or to the end. */
+function playTake(run, newRandom, take, steps = Infinity) {
+  run.reset(newRandom(take));
+  const s = run.state;
+  const opts = PLAY_TAKES[take];
+  for (let i = 0; i < steps && !s.over; i++) run.step(STEP, autopilotAxis(s, opts));
+}
+
+/**
+ * Play every take to the end and return {take, steps} of the best gameplay still: a frame just after
+ * a cash-in (cashStillScore) if any take has a usable one, else the best plain late frame (playStillScore).
+ */
+function pickPlayFrame(run, newRandom) {
+  let best = { take: 0, steps: Math.round(38 / STEP), q: -Infinity };
+  const s = run.state;
+  for (let take = 0; take < PLAY_TAKES.length; take++) {
+    run.reset(newRandom(take));
+    const opts = PLAY_TAKES[take];
+    let i = 0;
+    let cashStep = -Infinity;
+    while (!s.over) {
+      const ev = run.step(STEP, autopilotAxis(s, opts));
+      i += 1;
+      if (ev & EVENT_CASH) cashStep = i;
+      const since = (i - cashStep) * STEP;
+      let q = -Infinity;
+      if (PLAY_STILL_AFTER_CASH && since <= CASH_SHOT_TO + 1e-9) {
+        if (since >= CASH_SHOT_FROM - 1e-9) q = cashStillScore(s, since) + CASH_SHOT_BONUS;
+      } else if (s.time >= 38 && s.time < 56 && i % 3 === 0) {
+        q = playStillScore(s);
+        if (orbsOnWalls(s) > 0) q -= 1000;
+      }
+      if (q > best.q) best = { take, steps: i, q };
+    }
+  }
+  return best;
+}
+
+/**
+ * Reset the run and play it forward with the autopilot to stage a screenshot.
+ * name: 'title' | 'play' | 'over'. newRandom(k) must return a fresh generator for take k (the same k
+ * always the same sequence). 'play' and 'over' pick the same take, so with the same seed the result
+ * screen is the very run the gameplay still was taken from, played on to the buzzer. Returns {screen, state}.
+ */
+export function stageShotRun(name, run, newRandom) {
   const s = run.state;
   if (name === 'title') {
+    run.reset(newRandom(0));
     // no cash-ins here: they would empty the room the logo is meant to sit in front of
     const opts = { greedy: true, margin: 30, cashWalls: Infinity };
     playUntil(run, 44, opts);
@@ -309,42 +437,12 @@ export function stageShotRun(name, run, random) {
     if (snap) restoreState(run, snap);
     return { screen: 'title', state: s };
   }
+  const pick = pickPlayFrame(run, newRandom);
   if (name === 'play') {
-    // From 38 s the room holds HOT (orange) and OVERFLOW (red-pink) walls, so the still shows the
-    // heat climbing. The bots leave the cash orb alone so the room keeps filling while the cyan 0
-    // waits. Each take replays the run (its random just carries on, so this stays deterministic) and
-    // the best-scoring frame of all takes is kept (see playStillScore). Frames where every orb is clear
-    // of the wall tubes win over any frame with an orb on a tube; the latter is only a fallback.
-    let best = null;
-    let bestScore = -Infinity;
-    let fallback = null;
-    let fallbackScore = -Infinity;
-    for (let take = 0; take < PLAY_TAKES.length; take++) {
-      if (take > 0) run.reset();
-      const opts = PLAY_TAKES[take];
-      playUntil(run, 38, opts);
-      let i = 0;
-      while (!s.over && s.time < 56) {
-        run.step(STEP, autopilotAxis(s, opts));
-        if (i++ % 3) continue;
-        const q = playStillScore(s);
-        if (q === -Infinity) continue;
-        if (orbsOnWalls(s) === 0) {
-          if (q > bestScore) {
-            bestScore = q;
-            best = cloneState(s);
-          }
-        } else if (q > fallbackScore) {
-          fallbackScore = q;
-          fallback = cloneState(s);
-        }
-      }
-    }
-    if (!best) best = fallback;
-    if (best) restoreState(run, best);
-    return { screen: 'play', state: run.state };
+    playTake(run, newRandom, pick.take, pick.steps);
+    return { screen: 'play', state: s };
   }
-  // 'over': greedy and a bit careless; the run ends by itself at 60 s at the latest
-  playUntil(run, RUN_SECONDS + 1, { greedy: true, margin: 6, horizon: 0.35 });
+  // 'over': the same take played on to the end (60 s at the latest)
+  playTake(run, newRandom, pick.take);
   return { screen: 'over', state: s };
 }

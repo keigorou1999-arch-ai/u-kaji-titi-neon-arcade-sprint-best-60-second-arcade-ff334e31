@@ -20,7 +20,7 @@ export function drawTitle(ctx, demoState, now, best) {
   drawBest(ctx, best);
 
   // Name: huge tubes in the OVERFLOW phase's red-pink heat (the colour the run ends in).
-  drawNeonText(ctx, 'OVERFLOW', CX, 22, 132, COLORS.phaseHeat[2], {
+  drawNeonText(ctx, 'OVERFLOW', CX, 16, 132, COLORS.phaseHeat[2], {
     align: 'center',
     tracking: 0.16,
     weight: 0.1,
@@ -36,7 +36,7 @@ export function drawTitle(ctx, demoState, now, best) {
       { text: 'TO HUNT YOU', color: COLORS.score, gap: tagH * 0.62 },
     ],
     CX,
-    170,
+    162,
     tagH,
     { tracking: 0.2, glow: 0.8 },
   );
@@ -44,10 +44,10 @@ export function drawTitle(ctx, demoState, now, best) {
   // Two beats on one grid: column centres, a shared row centre and shared caption baselines.
   const colA = 330;
   const colB = 950;
-  const rowMid = 326;
-  const capY = 428;
+  const rowMid = 316;
+  const capY = 404;
   const capH = 24;
-  const capGap = 32;
+  const capGap = 30;
   const capOpts = { tracking: 0.22, glow: 0.75, align: 'center' };
 
   // Faint divider between the beats.
@@ -83,21 +83,21 @@ export function drawTitle(ctx, demoState, now, best) {
 
   // The run's shape on one line (sixty seconds heating up through three phases, each in its heat),
   // with the size ladder standing on it: walls 1..9 at their true relative heights over the phase
-  // they first show up in, and the rule (bigger number, points, wall) over 60 SECONDS.
+  // they first show up in, under one readable line of the rule (bigger number = more points + bigger wall).
   const ph = 30;
   const ladder = [{ text: '60 SECONDS', color: COLORS.loot }];
   PHASES.forEach((p, i) => {
-    ladder.push({ text: '  ', color: i === 0 ? COLORS.loot : COLORS.phaseHeat[i], chev: true, gap: ph * 0.45 });
-    ladder.push(...multRuns(p.name, p.mult, COLORS.phaseHeat[i], ph, ph * 0.45));
+    ladder.push({ text: '  ', color: i === 0 ? COLORS.loot : COLORS.phaseHeat[i], chev: true, gap: ph * 0.8 });
+    ladder.push(...multRuns(p.name, p.mult, COLORS.phaseHeat[i], ph, ph * 0.8));
   });
-  const ladderY = 616;
+  const ladderY = 633;
   const spans = drawRuns(ctx, ladder, CX, ladderY, ph, { tracking: 0.2, glow: 0.8 });
-  drawWallScale(ctx, spans, ladderY - 14);
+  drawWallScale(ctx, spans, ladderY - 14, 490);
 
   // Line 2: the prompt, flanked by the controls and the shields, all on one centre line.
   // PRESS SPACE is the loudest thing below the name: biggest, brightest, inside a lit lime frame.
   const pH = 48;
-  const pY = 694;
+  const pY = 701;
   const pOpts = { tracking: 0.26, glow: 1.7, weight: 0.1 };
   const pW = measureNeonText('PRESS SPACE', pH, pOpts);
   const bx = CX - pW / 2 - 30;
@@ -210,9 +210,9 @@ export function drawGameOver(ctx, state, now, best, isNewBest) {
   const sh = 38;
   const sOpts = { tracking: 0.2, glow: 0.8 };
   const cells = [
-    ['ORBS', num(st.grabbed), COLORS.loot],
+    ['GRABBED', num(st.grabbed), COLORS.loot],
     ['BIGGEST', num(st.biggest), COLORS.phaseHeat[firstHeat(st.biggest)]],
-    ['CASHED', num(st.cashed), COLORS.cash],
+    ['WALLS SHATTERED', num(st.cashed), COLORS.cash],
     ['HITS', num(st.hits), COLORS.hurt],
   ];
   for (let row = 0; row < 2; row++) {
@@ -378,7 +378,7 @@ function roundRect(ctx, x, y, w, h, r) {
  * in place of the text; run.alpha overrides the alpha for that run.
  */
 function drawRuns(ctx, runs, cx, y, h, opts = {}) {
-  const widths = runs.map((r) => (r.times ? h * TIMES_K : measureNeonText(r.text, h, opts)));
+  const widths = runs.map((r) => (r.times || r.eq ? h * TIMES_K : measureNeonText(r.text, h, opts)));
   const total = widths.reduce((a, b, i) => a + b + (runs[i].gap || 0), 0);
   let x = cx - total / 2;
   const spans = [];
@@ -407,6 +407,11 @@ function drawRuns(ctx, runs, cx, y, h, opts = {}) {
         h * (opts.weight ?? 0.11),
         opts.glow ?? 0.8,
       );
+    } else if (r.eq) {
+      // The neon font has no '=': two short tubes.
+      const k = h * TIMES_K * 0.4;
+      const ty = y + h * 0.54;
+      drawNeonPath(ctx, [[[mx - k, ty - h * 0.17], [mx + k, ty - h * 0.17]], [[mx - k, ty + h * 0.17], [mx + k, ty + h * 0.17]]], r.color, h * (opts.weight ?? 0.11), opts.glow ?? 0.8);
     } else if (r.paren) {
       // The neon font has no brackets: a short bent tube, opening towards the text it encloses.
       const pts = [];
@@ -663,51 +668,63 @@ function wallH(n, k) {
   return k * (NUMERAL.baseHeight + NUMERAL.heightPerValue * n);
 }
 
-/** The heat a digit is shown in on the title: the first phase whose orbs can carry it (1-3 WARM, 4-7 HOT, 8-9 OVERFLOW). */
+/**
+ * The heat a digit is shown in: the first phase whose orbs can carry it. rules.js pickValue() draws
+ * from values[0]..values[1] inclusive, so with the current PHASES that is 1-4 WARM, 5-7 HOT, 8-9 OVERFLOW.
+ */
 function firstHeat(n) {
-  if (n <= PHASES[0].values[1] - 1) return 0;
-  if (n <= PHASES[1].values[1]) return 1;
-  return 2;
+  const i = PHASES.findIndex((p) => n >= p.values[0] && n <= p.values[1]);
+  return i < 0 ? PHASES.length - 1 : i;
 }
 
 /**
  * The title's size ladder, standing on the phase line just drawn (`spans` are its runs' [x0, x1]):
- * neon walls 1..9 evenly spaced over WARM..OVERFLOW on one floor line at `base`, each at its true
- * relative height in the heat of the phase it first shows up in, and the rule in three short lines
- * over 60 SECONDS.
+ * neon walls 1..9 on one floor line at `base`, each at its true relative height in the heat of the
+ * phase it first shows up in, grouped over that phase's name, and the rule as one readable line at
+ * `ruleY` over the digits.
  */
-function drawWallScale(ctx, spans, base) {
-  const k = 0.32;
+function drawWallScale(ctx, spans, base, ruleY) {
+  const k = 0.3;
   const wOpts = { tracking: 0, weight: NUMERAL.strokeRatio, glow: 0.6 };
+  const air = 30;
   // Ladder runs: 0 = 60 SECONDS, then per phase i: chevron 1 + 4i, name 2 + 4i, ×, multiplier 4 + 4i.
-  // Even air between the tubes (not even centres), so the big 8 and 9 never touch.
-  const x0 = spans[2][0] + 4;
-  const x1 = spans[12][1] - 4;
-  const digits = [];
-  for (let n = 1; n <= 9; n++) {
-    const h = wallH(n, k);
-    digits.push({ n, h, w: measureNeonText(String(n), h, wOpts) });
-  }
-  const air = (x1 - x0 - digits.reduce((a, d) => a + d.w, 0)) / 8;
-  let x = x0;
-  for (const d of digits) {
-    drawNeonText(ctx, String(d.n), x, base - d.h, d.h, COLORS.phaseHeat[firstHeat(d.n)], { ...wOpts, align: 'left' });
-    x += d.w + air;
-  }
-  const lh = 24;
-  const step = 31;
-  const lOpts = { tracking: 0.2, glow: 0.6 };
-  const left = spans[0][0];
-  const word = left + measureNeonText('BIGGER', lh, lOpts) + lh * 0.45;
-  const top = base - (lh + step * 2) - 2;
-  [
-    ['NUMBER', COLORS.loot],
-    ['POINTS', COLORS.points],
-    ['WALL', COLORS.phaseHeat[2]],
-  ].forEach(([text, color], i) => {
-    drawNeonText(ctx, 'BIGGER', left, top + i * step, lh, COLORS.loot, { ...lOpts, alpha: 0.72, align: 'left' });
-    drawNeonText(ctx, text, word, top + i * step, lh, color, { ...lOpts, align: 'left' });
+  PHASES.forEach((p, i) => {
+    const digits = [];
+    for (let n = 1; n <= 9; n++) {
+      if (firstHeat(n) !== i) continue;
+      const h = wallH(n, k);
+      digits.push({ n, h, w: measureNeonText(String(n), h, wOpts) });
+    }
+    // Each group stays between its own chevrons (the gap to the next group is never tighter than
+    // the air inside it), centred over the phase name.
+    const lo = spans[1 + 4 * i][1];
+    const hi = i + 1 < PHASES.length ? spans[5 + 4 * i][0] : spans[4 + 4 * i][1] + air;
+    const sumW = digits.reduce((a, d) => a + d.w, 0);
+    const gap = digits.length > 1 ? Math.min(air, (hi - lo - sumW) / (digits.length - 1)) : 0;
+    const groupW = sumW + gap * (digits.length - 1);
+    let x = Math.max(lo, Math.min(hi - groupW, (spans[2 + 4 * i][0] + spans[4 + 4 * i][1] - groupW) / 2));
+    for (const d of digits) {
+      drawNeonText(ctx, String(d.n), x, base - d.h, d.h, COLORS.phaseHeat[i], { ...wOpts, align: 'left' });
+      x += d.w + gap;
+    }
   });
+  // The rule, one line over the whole ladder.
+  const lh = 24;
+  const g = lh * 0.7;
+  drawRuns(
+    ctx,
+    [
+      { text: 'BIGGER NUMBER', color: COLORS.loot },
+      { text: '', color: COLORS.loot, eq: true, gap: g },
+      { text: 'MORE POINTS', color: COLORS.points, gap: g },
+      { text: '+', color: COLORS.loot, gap: g },
+      { text: 'BIGGER WALL', color: COLORS.phaseHeat[2], gap: g },
+    ],
+    CX,
+    ruleY,
+    lh,
+    { tracking: 0.2, glow: 0.7 },
+  );
 }
 
 function drawArrow(ctx, x0, x1, y, color) {

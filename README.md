@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/u-kaji-titi-neon-arcade-sprint-best-60-second-arcade-ff334e31/keigorou1999-arch-ai/u-kaji-titi-neon-arcade-sprint-best-60-second-arcade-ff334e31/rank.svg)](https://make.fun/bounty/u-kaji-titi-neon-arcade-sprint-best-60-second-arcade-ff334e31/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-kaji-titi-neon-arcade-sprint-best-60-second-arcade-ff334e31)
 [![reward](https://make.fun/badge/u-kaji-titi-neon-arcade-sprint-best-60-second-arcade-ff334e31/keigorou1999-arch-ai/u-kaji-titi-neon-arcade-sprint-best-60-second-arcade-ff334e31/reward.svg)](https://make.fun/bounty/u-kaji-titi-neon-arcade-sprint-best-60-second-arcade-ff334e31?utm_source=github&utm_medium=readme&utm_campaign=u-kaji-titi-neon-arcade-sprint-best-60-second-arcade-ff334e31)
 
-**OVERFLOW: every number you grab hunts you as a giant neon digit; grab 0 and they shatter into points.** A 60-second neon
+**OVERFLOW: every number you grab hunts you as a giant neon digit; the 0 shatters them all into points.** A 60-second neon
 arcade game. Steer a lime spark with the arrow keys and grab solid white orbs numbered 1 to 9. Each grab pays that
 number × the phase multiplier (plus your combo count), and that number is reborn as a giant bent-glass neon numeral
 that drifts around the room and keeps turning toward you. Touch one and you lose one of 3 shields. A 9 is worth the
@@ -24,7 +24,7 @@ points count toward OVERFLOW on the end screen. If you are CRUSHED, the walls pa
 Every 20 seconds the phase goes up: WARM ×1, HOT ×2, OVERFLOW ×3, with bigger numbers and faster, keener walls.
 A wall keeps the colour of the phase it was born in (yellow, orange, red-pink), so you can see the room heat up.
 The run ends at 0:00 (TIME UP) or when your shields run out (CRUSHED). The room then freezes for a second
-while it breaks apart under a big TIME UP or CRUSHED, before the end screen shows the points you made in each
+under a big TIME UP (the buzzer shatters the walls) or CRUSHED (the walls stay), before the end screen shows the points you made in each
 phase as three bars. Press Space to run it again (taps in the first 0.6 s of the end screen are ignored, so a key
 still held from play cannot skip it).
 

@@ -15,7 +15,7 @@ import { drawBackdrop, drawHud, drawPlayfield } from './drawPlay.js';
 import { drawGameOver, drawPaused, drawTitle } from './screens.js';
 import { createSound } from './audio.js';
 
-const SCREEN_TITLE = 'title'; // 60s, arrows > TIME UP (buzzer pays walls)|CRUSHED > Space again
+const SCREEN_TITLE = 'title'; // 60s, arrows > TIME UP|CRUSHED (3 hits) > Space restarts
 const SCREEN_PLAY = 'play';
 const SCREEN_PAUSED = 'paused';
 const SCREEN_ENDING = 'ending'; // the run is over; the room holds still for ENDING_SECONDS
@@ -139,7 +139,9 @@ function saveBest(value) {
 
 function runShot(name) {
   const run = createRun(createRandom(seed));
-  const staged = stageShotRun(name, run, createRandom(seed + 7));
+  // Take k of the staging bots replays from createRandom(seed + 7 + k), so shot=play and shot=over
+  // with the same seed pick the same take: the result screen is the run the gameplay still came from.
+  const staged = stageShotRun(name, run, (k) => createRandom(seed + 7 + k));
   const best = staged.state.score;
   let painted = 0;
   function paint() {

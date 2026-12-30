@@ -59,7 +59,8 @@ export function drawHud(ctx, state, now) {
   const phase = phaseIndex(state.phase);
   const heat = heatColor(phase);
 
-  // Centre: clock + phase word as one group, the phase bar right under it at the same width.
+  // Centre: the big white clock (the loudest thing in the band), and to its right a column with the
+  // smaller phase word on top and the thick phase bar under it, both the same width.
   const left = Math.max(0, state.timeLeft != null ? state.timeLeft : RUN_SECONDS - (state.time || 0));
   const urgent = left < 10 && !state.over;
   let tAlpha = 1;
@@ -67,8 +68,8 @@ export function drawHud(ctx, state, now) {
   const ph = PHASES[phase] || PHASES[0];
   const clockText = formatTime(left);
   const phaseText = `${ph.name} x${ph.mult}`;
-  const clockOpts = { weight: 0.19, tracking: 0.12, alpha: tAlpha };
-  const phaseOpts = { weight: 0.19, tracking: 0.1, glow: 1 };
+  const clockOpts = { weight: 0.21, tracking: 0.12, glow: 1.1, alpha: tAlpha };
+  const phaseOpts = { weight: 0.18, tracking: 0.1, glow: 0.8 };
   const clockW = measureNeonText(clockText, CLOCK_H, clockOpts);
   // Group width uses the widest phase word so the clock and bar do not jump between phases.
   const nameW = Math.max(...PHASES.map((p) => measureNeonText(`${p.name} x${p.mult}`, PHASE_H, phaseOpts)));
@@ -85,9 +86,9 @@ export function drawHud(ctx, state, now) {
     tracking: 0.12,
     glow: 0.8,
   });
-  const sideX = HUD_LEFT + scoreW + 18;
+  const sideX = HUD_LEFT + scoreW + SCORE_SIDE_GAP;
   const room = gx - 16 - sideX;
-  drawNeonText(ctx, 'SCORE', sideX, HUD_TOP + 1, HUD_LABEL, HUD_LABEL_COLOR, HUD_LABEL_OPTS);
+  drawNeonText(ctx, 'SCORE', sideX, HUD_TOP, HUD_LABEL, HUD_LABEL_COLOR, HUD_LABEL_OPTS);
   if (state.combo > 1) {
     const comboText = `COMBO ${state.combo}`;
     const comboOpts = { weight: 0.19, tracking: 0.12, glow: 0.8 };
@@ -96,9 +97,10 @@ export function drawHud(ctx, state, now) {
     drawNeonText(ctx, comboText, sideX, HUD_TOP + SCORE_H - ch, ch, COLORS.loot, comboOpts);
   }
 
-  drawNeonText(ctx, clockText, gx, HUD_TOP - 2, CLOCK_H, urgent ? COLORS.hurt : COLORS.loot, clockOpts);
-  drawNeonText(ctx, phaseText, gx + clockW + CENTRE_GAP, HUD_TOP + (CLOCK_H - PHASE_H) - 2, PHASE_H, heat, phaseOpts);
-  drawPhaseBar(ctx, state, phase, gx, groupW);
+  const colX = gx + clockW + CENTRE_GAP;
+  drawNeonText(ctx, clockText, gx, CLOCK_Y, CLOCK_H, urgent ? COLORS.hurt : COLORS.points, clockOpts);
+  drawNeonText(ctx, phaseText, colX + (nameW - measureNeonText(phaseText, PHASE_H, phaseOpts)) / 2, PHASE_Y, PHASE_H, heat, phaseOpts);
+  drawPhaseBar(ctx, state, phase, colX, nameW);
 
   // Right: shield crests (lime = still yours, grey cracked = lost). No label: three crests that
   // break one by one read as lives on their own.
@@ -111,24 +113,28 @@ export function drawHud(ctx, state, now) {
 }
 
 // HUD layout (band y 0..ARENA.top). Sizes are picked so that on a 382 px wide thumbnail (x0.3) the
-// score reads ~20 px, clock / phase word ~15 px, combo ~10 px and the phase bar ~5-6 px thick.
+// score reads ~20 px, clock ~22 px (the loudest), phase word ~10 px, SCORE / combo ~9 px and the
+// phase bar ~8 px thick. Everything stays above y ~82 (arena frame at ARENA.top 92).
 const HUD_TOP = 10;
 const HUD_LEFT = 34;
 const HUD_RIGHT = 1244;
 const HUD_CENTRE = 640;
 const SCORE_H = 68;
-const COMBO_H = 33;
-const CLOCK_H = 52;
-const PHASE_H = 46;
-const CENTRE_GAP = 22;
-const HUD_LABEL = 26;
+const SCORE_SIDE_GAP = 26;
+const COMBO_H = 30;
+const CLOCK_H = 72;
+const CLOCK_Y = 7;
+const PHASE_H = 34;
+const PHASE_Y = 8;
+const CENTRE_GAP = 26;
+const HUD_LABEL = 30;
 const HUD_LABEL_COLOR = '#D2CAE6';
 const HUD_LABEL_OPTS = { weight: 0.2, tracking: 0.14, glow: 0.3 };
 const PIP_R = 32;
 const PIP_GAP = 70;
 const PIP_Y = HUD_TOP + PIP_R * 0.9;
-const BAR_Y = 65;
-const BAR_H = 20;
+const BAR_Y = 53;
+const BAR_H = 26;
 
 /**
  * Run-progress bar under the clock: three segments (WARM / HOT / OVERFLOW) in their heat colours.
@@ -228,18 +234,36 @@ function drawLootOrb(ctx, o, t) {
   const grow = clamp01(o.age / 0.2);
   const base = (o.r || ORB.r) * ORB_DRAW_SCALE;
   const r = base * (0.6 + 0.4 * grow) * (1 + 0.03 * Math.sin(t * 5 + (o.id || 0)));
-  drawSolidDisc(ctx, o.x, o.y, r, COLORS.loot, 0.22, ORB_HALO);
+  drawSolidDisc(ctx, o.x, o.y, r, COLORS.loot, ORB_BLOOM, ORB_HALO);
+  // A thin glowing white ring just outside the ink halo: a coin / token silhouette that the hollow
+  // wall numerals never have, so the pickups read as "things to take" even shrunk.
+  ctx.save();
+  ctx.strokeStyle = COLORS.loot;
+  ctx.shadowColor = COLORS.loot;
+  ctx.shadowBlur = 16;
+  ctx.globalAlpha = 0.9;
+  ctx.lineWidth = ORB_RING_W;
+  ctx.beginPath();
+  ctx.arc(o.x, o.y, r + ORB_HALO + ORB_RING_GAP, 0, TAU);
+  ctx.stroke();
+  ctx.restore();
   drawInkText(ctx, String(o.value), o.x, o.y, r * ORB_INK_H, COLORS.ink, ORB_INK_WEIGHT);
 }
+const ORB_BLOOM = 0.38;
+const ORB_RING_GAP = 3;
+const ORB_RING_W = 4;
 
 /**
- * Orbs are drawn ORB_DRAW_SCALE x their rules radius (ORB.r 30 -> 42, CASH.r 34 -> ~48) so the number
- * reads on a thumbnail. The rules grab an orb at centre distance o.r + PLAYER.r * 2 (66 px for a value
- * orb), so a 42 px disc overlaps the 36 px lime ring by at most ~12 px before it is taken: kept at the
- * low end (1.4) on purpose so "touched but not taken" never shows for more than a frame or two.
- * The digit is ORB_INK_H x the drawn radius tall (~48 px) in a heavy ink stroke.
+ * Orbs are drawn ORB_DRAW_SCALE x their rules radius (ORB.r 30 -> 54) so the number reads on a 382 px
+ * thumbnail (~33 px disc, ~19 px digit). The cash 0 is scaled back by CASH_DRAW_TRIM so it stays at its
+ * old ~48 px (it was already the loudest orb); autopilot.js reads ORB_DRAW_SCALE for both kinds, so its
+ * clearance for the cash orb is a little generous, never short. The rules grab an orb at centre
+ * distance o.r + PLAYER.r * 2 (66 px for a value orb), so the drawn disc overlaps the 36 px lime ring
+ * by up to ~24 px before it is taken (a pickup happens within a frame or two of touching).
+ * The digit is ORB_INK_H x the drawn radius tall (~62 px) in a heavy ink stroke.
  */
-export const ORB_DRAW_SCALE = 1.4;
+export const ORB_DRAW_SCALE = 1.8;
+const CASH_DRAW_TRIM = 1.4 / 1.8;
 const ORB_INK_H = 1.15;
 const ORB_INK_WEIGHT = 0.25;
 
@@ -311,7 +335,7 @@ function drawCashOrb(ctx, o, t) {
   const c = COLORS.cash;
   const grow = clamp01(o.age / 0.3);
   const pulse = 0.5 + 0.5 * Math.sin(t * 2.6 + (o.id || 0));
-  const r = (o.r || CASH.r) * ORB_DRAW_SCALE * (0.6 + 0.4 * grow) * (1 + 0.04 * pulse);
+  const r = (o.r || CASH.r) * ORB_DRAW_SCALE * CASH_DRAW_TRIM * (0.6 + 0.4 * grow) * (1 + 0.04 * pulse);
   ctx.save();
   // Soft cyan bloom behind it so it pops from across the room.
   const g = ctx.createRadialGradient(o.x, o.y, r * 0.3, o.x, o.y, r * 2.1);
