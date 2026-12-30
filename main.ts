@@ -29,6 +29,9 @@ function copyGameAndScreenshots(): void {
   mkdirSync(join(outputDir, 'screenshots'), { recursive: true });
   const shots = join(repoDir, 'screenshots');
   if (existsSync(shots)) cpSync(shots, join(outputDir, 'screenshots'), { recursive: true });
+  // The gate takes 3 or 4 images (1-title, 2-play, 3-over here); say so early if a re-render lost one.
+  const images = existsSync(shots) ? readdirSync(shots).filter((name) => /\.(png|jpe?g)$/i.test(name)) : [];
+  if (images.length < 3 || images.length > 4) console.error(`main.ts: screenshots/ holds ${images.length} images; the gate takes 3 or 4`);
 }
 
 function writeDossier(): void {
