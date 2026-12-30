@@ -1,0 +1,216 @@
+// OVERFLOW boot and loop. Input is read every frame, the run advances in fixed 1/60 s steps, and the
+// screen (title / play / paused / over) decides what is painted. The title screen is an attract mode:
+// a demo run steered by the autopilot fills the room with numerals behind the logo.
+//
+// ?seed=N fixes the run. ?shot=title|play|over stages that scene for a screenshot, paints it twice
+// and sets window.__shotReady.
+import { BEST_KEY, STEP, VIEW } from './config.js';
+import { createRandom } from './random.js';
+import { createRun, EVENT_EXPIRE, EVENT_GRAB, EVENT_HIT, EVENT_OVER, EVENT_PHASE } from './rules.js';
+import { autopilotAxis, stageShotRun } from './autopilot.js';
+import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
+import { drawBackdrop, drawHud, drawPlayfield } from './drawPlay.js';
+import { drawGameOver, drawPaused, drawTitle } from './screens.js';
+import { createSound } from './audio.js';
+
+const SCREEN_TITLE = 'title';
+const SCREEN_PLAY = 'play';
+const SCREEN_PAUSED = 'paused';
+const SCREEN_OVER = 'over';
+const MAX_FRAME = 0.25;
+
+const params = new URLSearchParams(window.location.search);
+const shot = params.get('shot');
+const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
+const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
+
+const canvas = document.getElementById('game');
+const status = document.getElementById('status');
+const ctx = canvas.getContext('2d');
+
+/** Size the backing store to the window and map the 1280x800 logical view into it, letterboxed. */
+function fitCanvas() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const scale = Math.min(w / VIEW.width, h / VIEW.height) * dpr;
+  const ox = (canvas.width - VIEW.width * scale) / 2;
+  const oy = (canvas.height - VIEW.height * scale) / 2;
+  return { scale, ox, oy };
+}
+let view = fitCanvas();
+window.addEventListener('resize', () => {
+  view = fitCanvas();
+});
+
+/** Clear the whole canvas to ink, then set the transform so drawing code works in logical px. */
+function beginFrame() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#0B0912';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(view.scale, 0, 0, view.scale, view.ox, view.oy);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, VIEW.width, VIEW.height);
+  ctx.clip();
+}
+function endFrame() {
+  ctx.restore();
+}
+
+function paintPlay(state, now) {
+  drawBackdrop(ctx, state, now);
+  drawPlayfield(ctx, state, now);
+  drawHud(ctx, state, now);
+}
+
+function readBest() {
+  try {
+    return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
+  } catch {
+    return 0;
+  }
+}
+function saveBest(value) {
+  try {
+    window.localStorage.setItem(BEST_KEY, String(value));
+  } catch {
+    // Storage can be off; the best then lasts this visit only.
+  }
+}
+
+function runShot(name) {
+  const run = createRun(createRandom(seed));
+  const staged = stageShotRun(name, run, createRandom(seed + 7));
+  const best = staged.state.score;
+  let painted = 0;
+  function paint() {
+    const now = staged.state.time;
+    beginFrame();
+    if (staged.screen === SCREEN_TITLE) drawTitle(ctx, staged.state, now, 0);
+    else if (staged.screen === SCREEN_OVER) drawGameOver(ctx, staged.state, now, best, true);
+    else paintPlay(staged.state, now);
+    endFrame();
+    painted += 1;
+    if (painted >= 2) window.__shotReady = true;
+    // Keep painting: a resize (headless capture does one) clears the canvas, and the staged scene is still.
+    requestAnimationFrame(paint);
+  }
+  requestAnimationFrame(paint);
+}
+
+function runGame() {
+  const input = createInput(canvas);
+  const sound = createSound();
+  let run = createRun(createRandom(seed));
+  let demo = createRun(createRandom(seed ^ 0x5eed));
+  let screen = SCREEN_TITLE;
+  let best = readBest();
+  let newBest = false;
+  let accumulator = 0;
+  let last = performance.now();
+  let lastTick = 99;
+
+  function announce(message) {
+    status.textContent = message;
+  }
+
+  function startRun() {
+    // With ?seed=N every run replays the same orbs; without it each run gets a fresh pattern.
+    const runSeed = Number.isInteger(seedParam) ? seed : (seed + Math.floor(performance.now())) >>> 0;
+    run = createRun(createRandom(runSeed));
+    accumulator = 0;
+    lastTick = 99;
+    newBest = false;
+    screen = SCREEN_PLAY;
+    announce('Run started. 60 seconds. 3 shields.');
+  }
+
+  function endRun() {
+    screen = SCREEN_OVER;
+    run.state.hitFlash = 0; // the last hit's red tint must not freeze onto the result screen
+    if (run.state.score > best) {
+      best = run.state.score;
+      newBest = true;
+      saveBest(best);
+    }
+    sound.over(run.state.endReason);
+    announce(`${run.state.endReason === 'time' ? 'Time up' : 'Crushed'}. Score ${run.state.score}. Best ${best}.`);
+  }
+
+  function handleActions() {
+    const actions = input.takeActions();
+    if (actions) sound.unlock();
+    if (actions & ACTION_CONFIRM && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) startRun();
+    else if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
+      screen = SCREEN_PAUSED;
+      announce('Paused.');
+    } else if (actions & (ACTION_PAUSE | ACTION_CONFIRM) && screen === SCREEN_PAUSED) {
+      screen = SCREEN_PLAY;
+      announce('Playing.');
+    }
+  }
+
+  function stepDemo() {
+    demo.step(STEP, autopilotAxis(demo.state, { greedy: true }));
+    if (demo.state.over) demo = createRun(createRandom((demo.state.score * 7919 + 13) >>> 0));
+  }
+
+  function stepPlay() {
+    const events = run.step(STEP, input.axis());
+    if (events & EVENT_GRAB) sound.grab(run.lastGrabValue);
+    if (events & EVENT_HIT) {
+      sound.hit();
+      announce(`Hit. ${run.state.shields} shields left.`);
+    }
+    if (events & EVENT_PHASE) sound.phase(run.state.phase);
+    if (events & EVENT_EXPIRE) sound.expire();
+    const whole = Math.ceil(run.state.timeLeft);
+    if (whole >= 1 && whole <= 10 && whole < lastTick) {
+      lastTick = whole;
+      sound.tick();
+    }
+    if (events & EVENT_OVER) endRun();
+  }
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
+    last = now;
+    handleActions();
+    while (accumulator >= STEP) {
+      if (screen === SCREEN_TITLE) stepDemo();
+      else if (screen === SCREEN_PLAY) stepPlay();
+      accumulator -= STEP;
+    }
+    const t = now / 1000;
+    beginFrame();
+    if (screen === SCREEN_TITLE) drawTitle(ctx, demo.state, t, best);
+    else if (screen === SCREEN_OVER) drawGameOver(ctx, run.state, t, best, newBest);
+    else {
+      paintPlay(run.state, t);
+      if (screen === SCREEN_PAUSED) drawPaused(ctx);
+    }
+    endFrame();
+  }
+
+  // Leaving the tab or the window pauses a running game rather than letting numerals hunt unseen.
+  function pauseIfPlaying() {
+    if (screen === SCREEN_PLAY) {
+      screen = SCREEN_PAUSED;
+      announce('Paused.');
+    }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pauseIfPlaying();
+  });
+  window.addEventListener('blur', pauseIfPlaying);
+
+  announce('OVERFLOW. Every point you score becomes a wall. Press Space to start.');
+  requestAnimationFrame(frame);
+}
+
+if (shot) runShot(shot);
+else runGame();

@@ -1,0 +1,222 @@
+// OVERFLOW autopilot: a small look-ahead bot that drives the attract-mode demo and stages screenshots.
+// Deterministic: it reads only the run state (and the run's own seeded random).
+
+import { ARENA, STEP, RUN_SECONDS, PLAYER, NUMERAL } from './config.js';
+import { numeralSegments } from './rules.js';
+
+const DIRS = [];
+for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) DIRS.push({ x, y });
+
+function segDist(px, py, s, ox, oy) {
+  const x1 = s[0] + ox;
+  const y1 = s[1] + oy;
+  const dx = s[2] - s[0];
+  const dy = s[3] - s[1];
+  const len2 = dx * dx + dy * dy;
+  let t = 0;
+  if (len2 > 1e-9) {
+    t = ((px - x1) * dx + (py - y1) * dy) / len2;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+  }
+  const cx = x1 + dx * t - px;
+  const cy = y1 + dy * t - py;
+  return Math.sqrt(cx * cx + cy * cy);
+}
+
+/** Smallest gap (px, between the player's edge and a tube's edge) from (px,py) to any live numeral. */
+export function nearestNumeralGap(state, px = state.player.x, py = state.player.y) {
+  let best = Infinity;
+  for (const n of state.numerals) {
+    if (n.life - n.age <= NUMERAL.harmlessSeconds) continue;
+    const half = (n.height * NUMERAL.strokeRatio) / 2;
+    const segs = numeralSegments(n);
+    for (const s of segs) {
+      const g = segDist(px, py, s, 0, 0) - state.player.r - half;
+      if (g < best) best = g;
+    }
+  }
+  return best;
+}
+
+/**
+ * Pick one of 9 directions by simulating ~horizon seconds ahead.
+ * opts: {greedy:boolean, margin:px, horizon:s}
+ */
+export function autopilotAxis(state, opts = {}) {
+  const greedy = !!opts.greedy;
+  const margin = opts.margin != null ? opts.margin : 26;
+  const horizon = opts.horizon != null ? opts.horizon : 0.5;
+  const samples = 6;
+  const p = state.player;
+
+  // precompute numeral geometry
+  const nums = [];
+  for (const n of state.numerals) {
+    nums.push({
+      n,
+      segs: numeralSegments(n),
+      half: (n.height * NUMERAL.strokeRatio) / 2,
+      remaining: n.life - n.age,
+    });
+  }
+
+  // choose a target orb
+  let target = null;
+  let targetScore = -Infinity;
+  for (const o of state.orbs) {
+    const d = Math.hypot(o.x - p.x, o.y - p.y);
+    const lifeLeft = o.life - o.age;
+    if (lifeLeft * PLAYER.speed < d * 0.9) continue; // will vanish before we get there
+    // avoid orbs sitting right against a tube
+    const gap = nearestNumeralGap(state, o.x, o.y);
+    if (gap < 6) continue;
+    const valueTerm = greedy ? Math.pow(o.value, 1.6) : 1 + o.value * 0.25;
+    const s = valueTerm / (d + 140);
+    if (s > targetScore) {
+      targetScore = s;
+      target = o;
+    }
+  }
+  const tx = target ? target.x : (ARENA.left + ARENA.right) / 2;
+  const ty = target ? target.y : (ARENA.top + ARENA.bottom) / 2;
+  const d0 = Math.hypot(tx - p.x, ty - p.y);
+
+  let best = DIRS[4];
+  let bestScore = -Infinity;
+  for (const dir of DIRS) {
+    let dx = dir.x;
+    let dy = dir.y;
+    const len = Math.hypot(dx, dy);
+    if (len > 0) {
+      dx /= len;
+      dy /= len;
+    }
+    let score = 0;
+    let x = p.x;
+    let y = p.y;
+    let closest = d0;
+    for (let i = 1; i <= samples; i++) {
+      const t = (horizon * i) / samples;
+      // ease from current velocity toward the chosen direction
+      const blend = Math.min(1, t * PLAYER.smoothing * 0.5);
+      const vx = p.vx + (dx * PLAYER.speed - p.vx) * blend;
+      const vy = p.vy + (dy * PLAYER.speed - p.vy) * blend;
+      x = Math.min(ARENA.right - p.r, Math.max(ARENA.left + p.r, x + (vx * horizon) / samples));
+      y = Math.min(ARENA.bottom - p.r, Math.max(ARENA.top + p.r, y + (vy * horizon) / samples));
+      const weight = 1.4 - (0.8 * i) / samples; // near future matters most
+      if (p.invuln <= t) {
+        for (const q of nums) {
+          if (q.remaining - t <= NUMERAL.harmlessSeconds) continue;
+          const ox = q.n.vx * t;
+          const oy = q.n.vy * t;
+          const reach = p.r + q.half + margin;
+          const bx = q.n.x + ox;
+          const by = q.n.y + oy;
+          if (x < bx - reach || x > bx + q.n.width + reach || y < by - reach || y > by + q.n.height + reach) continue;
+          for (const s of q.segs) {
+            const d = segDist(x, y, s, ox, oy);
+            if (d < reach) {
+              const hit = d < p.r + q.half;
+              score -= weight * (hit ? 5000 : 0) + weight * 60 * (reach - d);
+            }
+          }
+        }
+      }
+      const dt = Math.hypot(tx - x, ty - y);
+      if (dt < closest) closest = dt;
+    }
+    // reward progress toward the target
+    score += ((d0 - closest) / (PLAYER.speed * horizon)) * (target ? 300 : 60);
+    // mild dislike of hugging walls
+    const wall = Math.min(x - ARENA.left, ARENA.right - x, y - ARENA.top, ARENA.bottom - y);
+    if (wall < 70) score -= (70 - wall) * 1.2;
+    if (score > bestScore) {
+      bestScore = score;
+      best = dir;
+    }
+  }
+  return { x: best.x, y: best.y };
+}
+
+function playUntil(run, seconds, opts, stopWhen) {
+  const s = run.state;
+  while (!s.over && s.time < seconds - 1e-9) {
+    run.step(STEP, autopilotAxis(s, opts));
+    if (stopWhen && stopWhen(s)) return true;
+  }
+  return false;
+}
+
+function cloneState(s) {
+  return JSON.parse(JSON.stringify(s));
+}
+
+function restoreState(run, snap) {
+  const s = run.state;
+  for (const k of Object.keys(s)) delete s[k];
+  Object.assign(s, snap);
+}
+
+function playMomentOk(s) {
+  if (s.over || s.shields < 2 || s.numerals.length < 7) return false;
+  if (s.player.invuln > 0 || s.hitFlash > 0) return false;
+  const gap = nearestNumeralGap(s);
+  return gap >= 60 && gap <= 140;
+}
+
+/**
+ * Reset the run and play it forward with the autopilot to stage a screenshot.
+ * name: 'title' | 'play' | 'over'. Returns {screen, state}.
+ */
+export function stageShotRun(name, run, random) {
+  run.reset(random);
+  const s = run.state;
+  if (name === 'title') {
+    const opts = { greedy: true, margin: 30 };
+    playUntil(run, 44, opts);
+    // make sure the room looks full of BIG numerals behind the logo (OVERFLOW phase): wait for 7+, else keep the fullest moment
+    let snap = null;
+    let most = -1;
+    while (!s.over && s.time < 58) {
+      const n = s.numerals.length;
+      if (s.hitFlash <= 0 && n >= 7) return { screen: 'title', state: s };
+      if (s.hitFlash <= 0 && n > most) {
+        most = n;
+        snap = cloneState(s);
+      }
+      run.step(STEP, autopilotAxis(s, opts));
+    }
+    if (snap) restoreState(run, snap);
+    return { screen: 'title', state: s };
+  }
+  if (name === 'play') {
+    // Late in the run (OVERFLOW phase, x3): the room is crowded, so the still shows the real pressure.
+    const opts = { greedy: true, margin: 34 };
+    playUntil(run, 44, opts);
+    if (playMomentOk(s)) return { screen: 'play', state: s };
+    // keep going until a tense-but-safe moment; remember the closest fallback
+    let snap = null;
+    let snapScore = -Infinity;
+    let lastSnap = -1;
+    while (!s.over && s.time < 56) {
+      run.step(STEP, autopilotAxis(s, opts));
+      if (playMomentOk(s)) return { screen: 'play', state: s };
+      if (s.time - lastSnap >= 0.25 && !s.over && s.shields >= 1 && s.hitFlash <= 0) {
+        lastSnap = s.time;
+        const gap = nearestNumeralGap(s);
+        const closeness = gap >= 0 ? -Math.abs(gap - 100) : -1000;
+        const q = s.numerals.length * 40 + s.shields * 60 + closeness;
+        if (q > snapScore) {
+          snapScore = q;
+          snap = cloneState(s);
+        }
+      }
+    }
+    if (snap) restoreState(run, snap);
+    return { screen: 'play', state: run.state };
+  }
+  // 'over': greedy and a bit careless; the run ends by itself at 60 s at the latest
+  playUntil(run, RUN_SECONDS + 1, { greedy: true, margin: 6, horizon: 0.35 });
+  return { screen: 'over', state: s };
+}
